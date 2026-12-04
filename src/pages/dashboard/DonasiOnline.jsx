@@ -11,7 +11,10 @@ import {
   XCircle,
 } from "lucide-react";
 import StatCard from "../../components/dashboard/StatCard";
+import ConfirmModal from "../../components/common/ConfirmModal";
+import ErrorBanner from "../../components/common/ErrorBanner";
 import { getDonasiOnline, verifyDonasi, rejectDonasi } from "../../services/donasiService";
+import { useToast } from "../../contexts/ToastContext";
 
 function formatRupiah(v) {
   return new Intl.NumberFormat("id-ID", {
@@ -59,25 +62,28 @@ const STATUS_TABS = [
 ];
 
 export default function DonasiOnline() {
+  const toast = useToast();
   const [data, setData]     = useState([]);
   const [meta, setMeta]     = useState({ total: 0, total_nominal: 0, pending_count: 0, top_metode: "-", current_page: 1, last_page: 1 });
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [page, setPage]     = useState(1);
   const [actingId, setActingId] = useState(null);
-  const [actionError, setActionError] = useState("");
+  const [confirmAction, setConfirmAction] = useState(null); // { type: "verify"|"reject", row }
+  const [confirmError, setConfirmError] = useState("");
 
   const fetchData = useCallback(async () => {
     setLoading(true);
-    setActionError("");
+    setLoadError("");
     try {
       const res = await getDonasiOnline({ search, status: statusFilter, page, perPage: 10 });
       setData(res.data ?? []);
       setMeta(res.meta ?? { total: 0, total_nominal: 0, pending_count: 0, top_metode: "-", current_page: 1, last_page: 1 });
     } catch (err) {
-      console.error(err);
-      setActionError(err.message || "Gagal memuat data donasi.");
+      setData([]);
+      setLoadError(err?.message || "Gagal memuat data donasi online.");
     } finally {
       setLoading(false);
     }
@@ -88,29 +94,28 @@ export default function DonasiOnline() {
     return () => clearTimeout(t);
   }, [fetchData, search]);
 
-  async function handleVerify(id) {
-    if (!window.confirm("Verifikasi donasi ini agar masuk ke saldo & laporan resmi?")) return;
-    setActingId(id);
-    setActionError("");
+  async function handleConfirmAction() {
+    if (!confirmAction?.row?.id) return;
+    const { type, row } = confirmAction;
+    setActingId(row.id);
+    setConfirmError("");
     try {
-      await verifyDonasi(id);
+      if (type === "verify") {
+        await verifyDonasi(row.id);
+        toast.success("Donasi berhasil diverifikasi dan masuk ke saldo resmi.");
+      } else {
+        await rejectDonasi(row.id);
+        toast.success("Transaksi donasi telah ditolak.");
+      }
+      setConfirmAction(null);
       await fetchData();
     } catch (err) {
-      setActionError(err.message || "Gagal memverifikasi donasi.");
-    } finally {
-      setActingId(null);
-    }
-  }
-
-  async function handleReject(id) {
-    if (!window.confirm("Tolak transaksi donasi ini?")) return;
-    setActingId(id);
-    setActionError("");
-    try {
-      await rejectDonasi(id);
-      await fetchData();
-    } catch (err) {
-      setActionError(err.message || "Gagal menolak donasi.");
+      setConfirmError(
+        err?.message ||
+          (type === "verify"
+            ? "Gagal memverifikasi donasi."
+            : "Gagal menolak donasi.")
+      );
     } finally {
       setActingId(null);
     }
@@ -120,15 +125,13 @@ export default function DonasiOnline() {
     <div className="space-y-6">
       {/* Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <StatCard icon={TrendingUp}  label="Donasi Terverifikasi" value={formatRupiah(meta.total_nominal ?? 0)} color="emerald" loading={loading} />
-        <StatCard icon={Clock}       label="Menunggu Verifikasi"  value={`${meta.pending_count ?? 0} Transaksi`} color="amber"   loading={loading} />
-        <StatCard icon={CreditCard}  label="Metode Terbanyak"     value={meta.top_metode || "Transfer Bank"}    color="purple"  loading={loading} />
+        <StatCard icon={TrendingUp}  label="Donasi Terverifikasi" value={loadError ? "—" : formatRupiah(meta.total_nominal ?? 0)} color="emerald" loading={loading} />
+        <StatCard icon={Clock}       label="Menunggu Verifikasi"  value={loadError ? "—" : `${meta.pending_count ?? 0} Transaksi`} color="amber"   loading={loading} />
+        <StatCard icon={CreditCard}  label="Metode Terbanyak"     value={loadError ? "—" : (meta.top_metode || "Transfer Bank")}    color="purple"  loading={loading} />
       </div>
 
-      {actionError && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {actionError}
-        </div>
+      {loadError && (
+        <ErrorBanner message={loadError} onRetry={fetchData} />
       )}
 
       {/* Table */}
@@ -196,6 +199,12 @@ export default function DonasiOnline() {
                     <p className="text-gray-400 text-sm mt-3">Memuat data donasi...</p>
                   </td>
                 </tr>
+              ) : loadError ? (
+                <tr>
+                  <td colSpan={9} className="px-5 py-12 text-center text-sm text-gray-500">
+                    Data donasi tidak dapat dimuat. Klik <strong>Coba Lagi</strong> di atas.
+                  </td>
+                </tr>
               ) : data.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="px-5 py-16 text-center">
@@ -249,7 +258,10 @@ export default function DonasiOnline() {
                           <button
                             type="button"
                             disabled={isBusy}
-                            onClick={() => handleVerify(row.id)}
+                            onClick={() => {
+                              setConfirmError("");
+                              setConfirmAction({ type: "verify", row });
+                            }}
                             className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 transition"
                           >
                             Verifikasi
@@ -257,7 +269,10 @@ export default function DonasiOnline() {
                           <button
                             type="button"
                             disabled={isBusy}
-                            onClick={() => handleReject(row.id)}
+                            onClick={() => {
+                              setConfirmError("");
+                              setConfirmAction({ type: "reject", row });
+                            }}
                             className="px-2.5 py-1 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs font-semibold hover:bg-red-100 disabled:opacity-50 transition"
                           >
                             Tolak
@@ -293,6 +308,47 @@ export default function DonasiOnline() {
           </div>
         )}
       </div>
+
+      <ConfirmModal
+        isOpen={!!confirmAction}
+        onClose={() => {
+          if (actingId) return;
+          setConfirmAction(null);
+          setConfirmError("");
+        }}
+        onConfirm={handleConfirmAction}
+        title={
+          confirmAction?.type === "verify"
+            ? "Verifikasi Donasi Online?"
+            : "Tolak Donasi Online?"
+        }
+        message={
+          confirmAction?.row ? (
+            confirmAction.type === "verify" ? (
+              <span>
+                Verifikasi donasi <strong>{confirmAction.row.kode}</strong> sebesar{" "}
+                <strong>{formatRupiah(confirmAction.row.nominal)}</strong> agar
+                masuk ke saldo dan laporan resmi?
+              </span>
+            ) : (
+              <span>
+                Apakah Anda yakin ingin menolak transaksi donasi{" "}
+                <strong>{confirmAction.row.kode}</strong> sebesar{" "}
+                <strong>{formatRupiah(confirmAction.row.nominal)}</strong>?
+              </span>
+            )
+          ) : (
+            ""
+          )
+        }
+        confirmText={
+          confirmAction?.type === "verify" ? "Ya, Verifikasi" : "Ya, Tolak"
+        }
+        cancelText="Batal"
+        variant={confirmAction?.type === "verify" ? "info" : "danger"}
+        loading={!!actingId}
+        errorMessage={confirmError}
+      />
     </div>
   );
 }

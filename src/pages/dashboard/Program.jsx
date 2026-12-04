@@ -8,10 +8,12 @@ import {
 import Card from "../../components/common/Card";
 import Button from "../../components/common/Button";
 import HighlightText from "../../components/common/HighlightText";
+import ErrorBanner from "../../components/common/ErrorBanner";
 import StatCard from "../../components/dashboard/StatCard";
 import { Pagination, SearchInput } from "../../components/dashboard/ui";
 import { formatRupiah } from "../../utils/formatRupiah";
 import { getProgram, createProgram, updateProgram, deleteProgram } from "../../services/programService";
+import { useToast } from "../../contexts/ToastContext";
 import { NumericFormat } from "react-number-format";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -100,7 +102,7 @@ function ModalForm({ initial, onClose, onSaved }) {
 
   const set = useCallback((field, val) => {
     setForm((f) => ({ ...f, [field]: val }));
-    setErrors((e) => ({ ...e, [field]: undefined }));
+    setErrors((e) => ({ ...e, [field]: undefined, _global: undefined }));
   }, []);
 
   function validate() {
@@ -124,9 +126,9 @@ function ModalForm({ initial, onClose, onSaved }) {
       };
       if (isEdit) await updateProgram(initial.id, payload);
       else        await createProgram(payload);
-      onSaved();
+      onSaved(isEdit);
     } catch (err) {
-      setErrors({ _global: err.message });
+      setErrors({ _global: err?.message || "Gagal menyimpan program." });
     } finally {
       setLoading(false);
     }
@@ -254,9 +256,11 @@ function ModalHapus({ program, onClose, onDeleted }) {
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export default function Program() {
+  const toast = useToast();
   const [data, setData]           = useState([]);
   const [meta, setMeta]           = useState({ total: 0, current_page: 1, last_page: 1 });
   const [loading, setLoading]     = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [search, setSearch]       = useState("");
   const [statusFilter, setStatus] = useState("aktif");
   const [tahunFilter, setTahun]   = useState(String(THIS_YEAR));
@@ -266,6 +270,7 @@ export default function Program() {
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setLoadError("");
     try {
       const res = await getProgram({
         search,
@@ -277,7 +282,8 @@ export default function Program() {
       setData(res.data);
       setMeta(res.meta);
     } catch (err) {
-      console.error(err);
+      setData([]);
+      setLoadError(err?.message || "Gagal memuat data program.");
     } finally {
       setLoading(false);
     }
@@ -288,15 +294,21 @@ export default function Program() {
     return () => clearTimeout(t);
   }, [fetchData, search]);
 
-  function handleSaved() { setModalForm(null); fetchData(); }
+  function handleSaved(wasEdit) {
+    setModalForm(null);
+    toast.success(
+      wasEdit ? "Program berhasil diperbarui." : "Program baru berhasil ditambahkan."
+    );
+    fetchData();
+  }
   function handleDeleted() {
     setModalHapus(null);
+    toast.success("Program berhasil dihapus.");
     if (data.length === 1 && page > 1) setPage((p) => p - 1);
     else fetchData();
   }
 
-  // Stat summary dari data halaman (bukan all-time, tapi cukup representatif)
-  const totalTarget     = data.reduce((s, p) => s + p.target_nominal, 0);
+  // Stat summary dari data halaman
   const totalDisalurkan = data.reduce((s, p) => s + p.nominal_disalurkan, 0);
   const totalPenerima   = data.reduce((s, p) => s + p.jumlah_penerima, 0);
 
@@ -311,10 +323,16 @@ export default function Program() {
 
       {/* Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-        <StatCard icon={FolderKanban} label="Total Program"    value={meta.total}                                        color="brand"   loading={loading} />
-        <StatCard icon={Users}        label="Total Penerima"   value={`${totalPenerima.toLocaleString("id-ID")} orang`} color="blue"    loading={loading} />
-        <StatCard icon={Target}       label="Total Disalurkan" value={formatRupiah(totalDisalurkan)}                    color="emerald" loading={loading} />
+        <StatCard icon={FolderKanban} label="Total Program"    value={loadError ? "—" : meta.total}                                        color="brand"   loading={loading} />
+        <StatCard icon={Users}        label="Total Penerima"   value={loadError ? "—" : `${totalPenerima.toLocaleString("id-ID")} orang`} color="blue"    loading={loading} />
+        <StatCard icon={Target}       label="Total Disalurkan" value={loadError ? "—" : formatRupiah(totalDisalurkan)}                    color="emerald" loading={loading} />
       </div>
+
+      {loadError && (
+        <div className="mb-4">
+          <ErrorBanner message={loadError} onRetry={fetchData} />
+        </div>
+      )}
 
       {/* Toolbar */}
       <Card className="!p-0 overflow-hidden">
@@ -349,6 +367,10 @@ export default function Program() {
             <div className="py-16 text-center">
               <div className="w-8 h-8 border-2 border-gray-200 border-t-brand-500 rounded-full animate-spin mx-auto" />
               <p className="text-gray-400 text-sm mt-3">Memuat program...</p>
+            </div>
+          ) : loadError ? (
+            <div className="py-12 text-center text-gray-500 text-sm">
+              Data program tidak dapat dimuat. Klik <strong>Coba Lagi</strong> di atas.
             </div>
           ) : data.length === 0 ? (
             <div className="py-16 text-center text-gray-400 text-sm">

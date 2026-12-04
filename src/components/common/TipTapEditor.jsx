@@ -19,10 +19,17 @@ import {
   Image as ImageIcon,
   Minus,
   RemoveFormatting,
+  Check,
+  X,
+  AlertCircle,
 } from "lucide-react";
 import { useEffect, useRef, useState, useCallback } from "react";
-import { uploadBeritaImage, formatImageUrl, fileToDataUrl } from "../../services/beritaService";
+import { uploadBeritaImage, formatImageUrl } from "../../services/beritaService";
+import { getFriendlyErrorMessage } from "../../services/apiClient";
+import { useToast } from "../../contexts/ToastContext";
 import { debounce } from "../../hooks/useDebounce";
+
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 function ToolbarButton({ onClick, isActive = false, disabled = false, children, title }) {
   return (
@@ -42,11 +49,18 @@ function ToolbarButton({ onClick, isActive = false, disabled = false, children, 
   );
 }
 
-export default function TipTapEditor({ content, onChange, placeholder = "Tulis isi berita di sini..." }) {
+export default function TipTapEditor({
+  content,
+  onChange,
+  placeholder = "Tulis isi berita di sini...",
+}) {
+  const toast = useToast();
   const fileInputRef = useRef(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [editorError, setEditorError] = useState("");
+  const [linkBarOpen, setLinkBarOpen] = useState(false);
+  const [linkUrlInput, setLinkUrlInput] = useState("");
 
-  // Debounce onChange untuk mengurangi re-render parent
   const debouncedOnChange = useCallback(
     debounce((html) => {
       onChange?.(html);
@@ -88,7 +102,6 @@ export default function TipTapEditor({ content, onChange, placeholder = "Tulis i
     },
   });
 
-  // Sync content if changed externally (e.g. edit mode reset)
   useEffect(() => {
     if (editor && content !== undefined && editor.getHTML() !== content) {
       if (editor.getHTML() === "<p></p>" && !content) return;
@@ -100,45 +113,67 @@ export default function TipTapEditor({ content, onChange, placeholder = "Tulis i
     return null;
   }
 
-  const setLink = () => {
-    const previousUrl = editor.getAttributes("link").href;
-    const url = window.prompt("Masukkan URL tautan:", previousUrl);
+  const openLinkBar = () => {
+    setEditorError("");
+    const previousUrl = editor.getAttributes("link").href || "";
+    setLinkUrlInput(previousUrl);
+    setLinkBarOpen((prev) => !prev);
+  };
 
-    // cancelled
-    if (url === null) return;
-
-    // empty
-    if (url === "") {
+  const applyLink = () => {
+    const trimmed = linkUrlInput.trim();
+    if (!trimmed) {
       editor.chain().focus().extendMarkRange("link").unsetLink().run();
+      setLinkBarOpen(false);
       return;
     }
 
-    // update link
-    editor.chain().focus().extendMarkRange("link").setLink({ href: url }).run();
+    const safeHref = /^https?:\/\//i.test(trimmed) || trimmed.startsWith("mailto:") || trimmed.startsWith("/")
+      ? trimmed
+      : `https://${trimmed}`;
+
+    editor.chain().focus().extendMarkRange("link").setLink({ href: safeHref }).run();
+    setLinkBarOpen(false);
   };
 
   const handleImageUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    setEditorError("");
+
+    if (!file.type?.startsWith("image/")) {
+      const msg = "Format file tidak didukung. Pilih gambar JPG, PNG, atau WebP.";
+      setEditorError(msg);
+      toast.error(msg);
+      e.target.value = "";
+      return;
+    }
+
+    if (file.size > MAX_IMAGE_BYTES) {
+      const msg = "Ukuran gambar maksimal 5 MB. Silakan perkecil ukuran gambar terlebih dahulu.";
+      setEditorError(msg);
+      toast.error(msg);
+      e.target.value = "";
+      return;
+    }
+
     setIsUploading(true);
     try {
-      try {
-        const res = await uploadBeritaImage(file);
-        if (res.url) {
-          const resolvedUrl = formatImageUrl(res.url);
-          editor.chain().focus().setImage({ src: resolvedUrl, alt: file.name }).run();
-          return;
-        }
-      } catch (uploadErr) {
-        console.warn("Upload backend failed, falling back to data URL", uploadErr);
+      const res = await uploadBeritaImage(file);
+      if (!res?.url) {
+        throw new Error("Server tidak mengembalikan alamat gambar.");
       }
-
-      // Fallback: convert to compressed WebP data URL
-      const dataUrl = await fileToDataUrl(file);
-      editor.chain().focus().setImage({ src: dataUrl, alt: file.name }).run();
+      const resolvedUrl = formatImageUrl(res.url);
+      editor.chain().focus().setImage({ src: resolvedUrl, alt: file.name }).run();
+      toast.success("Gambar berhasil disisipkan.");
     } catch (err) {
-      alert("Gagal memproses gambar: " + err.message);
+      const msg = getFriendlyErrorMessage(
+        err,
+        "Gagal mengunggah gambar ke server. Silakan coba lagi."
+      );
+      setEditorError(msg);
+      toast.error(msg);
     } finally {
       setIsUploading(false);
       e.target.value = "";
@@ -235,8 +270,8 @@ export default function TipTapEditor({ content, onChange, placeholder = "Tulis i
         <div className="w-[1px] h-5 bg-gray-300 mx-1" />
 
         <ToolbarButton
-          onClick={setLink}
-          isActive={editor.isActive("link")}
+          onClick={openLinkBar}
+          isActive={editor.isActive("link") || linkBarOpen}
           title="Tautan / Link"
         >
           <LinkIcon size={16} />
@@ -287,6 +322,60 @@ export default function TipTapEditor({ content, onChange, placeholder = "Tulis i
           <Redo2 size={16} />
         </ToolbarButton>
       </div>
+
+      {/* Inline URL Bar (pengganti window.prompt) */}
+      {linkBarOpen && (
+        <div className="flex items-center gap-2 px-3 py-2 bg-brand-50/60 border-b border-brand-100">
+          <input
+            type="url"
+            value={linkUrlInput}
+            onChange={(e) => setLinkUrlInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                applyLink();
+              }
+              if (e.key === "Escape") setLinkBarOpen(false);
+            }}
+            placeholder="https://contoh.com (kosongkan untuk hapus tautan)"
+            className="flex-1 px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white text-xs sm:text-sm outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
+          />
+          <button
+            type="button"
+            onClick={applyLink}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold transition cursor-pointer"
+          >
+            <Check size={13} />
+            Terapkan
+          </button>
+          <button
+            type="button"
+            onClick={() => setLinkBarOpen(false)}
+            className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-200/70 transition cursor-pointer"
+            aria-label="Batal"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {/* Inline Error Upload */}
+      {editorError && (
+        <div className="flex items-center justify-between gap-2 px-3 py-2 bg-red-50 border-b border-red-100 text-xs text-red-700">
+          <span className="flex items-center gap-1.5">
+            <AlertCircle size={14} className="shrink-0 text-red-600" />
+            {editorError}
+          </span>
+          <button
+            type="button"
+            onClick={() => setEditorError("")}
+            className="text-red-500 hover:text-red-700 p-0.5 cursor-pointer"
+            aria-label="Tutup pesan error"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
 
       {/* Editor Content */}
       <EditorContent editor={editor} />

@@ -1,7 +1,9 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   CheckCircle,
+  Clock,
+  XCircle,
   ArrowRight,
   Download,
   Calculator,
@@ -12,7 +14,12 @@ import {
   WalletCards,
   ChevronRight,
 } from "lucide-react";
-import { getMuzakkiDashboard } from "../services/muzakkiPortalService";
+import {
+  getMuzakkiDashboard,
+  formatMuzakkiNpwz,
+} from "../services/muzakkiPortalService";
+import { getFriendlyErrorMessage } from "../services/apiClient";
+import { safeGetStorageItem } from "../utils/storage";
 
 export default function MuzakkiDashboard() {
   const navigate = useNavigate();
@@ -22,17 +29,13 @@ export default function MuzakkiDashboard() {
   const [error, setError] = useState(null);
   const [isUnauthorized, setIsUnauthorized] = useState(false);
 
-  useEffect(() => {
-    fetchDashboardData();
-  }, []);
-
-  const fetchDashboardData = async () => {
+  const fetchDashboardData = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
       setIsUnauthorized(false);
 
-      const token = localStorage.getItem("muzakki_token");
+      const token = safeGetStorageItem("muzakki_token");
 
       if (!token) {
         setIsUnauthorized(true);
@@ -44,27 +47,30 @@ export default function MuzakkiDashboard() {
 
       const response = await getMuzakkiDashboard();
 
-      if (response.success) {
+      if (response?.success && response?.data) {
         setDashboardData(response.data);
+      } else {
+        setError(response?.message || "Data dashboard tidak tersedia.");
       }
     } catch (err) {
-      console.error("Error fetching dashboard:", err);
-
-      if (err.status === 401) {
+      if (err?.status === 401) {
         setIsUnauthorized(true);
         setError(
           "Sesi Anda telah berakhir atau tidak valid. Silakan masuk kembali."
         );
       } else {
         setError(
-          err.message ||
-            "Gagal memuat data dashboard."
+          getFriendlyErrorMessage(err, "Gagal memuat data dashboard.")
         );
       }
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchDashboardData();
+  }, [fetchDashboardData]);
 
   /* =====================================================
      LOADING
@@ -568,29 +574,10 @@ export default function MuzakkiDashboard() {
                         truncate
                       "
                     >
-                      Dosen & Staff Universitas Siliwangi
+                      {muzakki?.kategori || "Muzakki UPZ Universitas Siliwangi"}
                     </p>
 
                   </div>
-
-
-                  {/* QR PLACEHOLDER */}
-                  <div
-                    className="
-                      w-5
-                      h-5
-                      min-[375px]:w-6
-                      min-[375px]:h-6
-                      sm:w-8
-                      sm:h-8
-                      md:w-10
-                      md:h-10
-                      border
-                      border-gray-300
-                      bg-white
-                      shrink-0
-                    "
-                  />
 
                 </div>
 
@@ -724,11 +711,11 @@ export default function MuzakkiDashboard() {
                 max-w-[55%]
               "
             >
-              MZK-{muzakki?.id || "2025-000123"}
+              {formatMuzakkiNpwz(muzakki, user) || "ID Muzakki"}
             </div>
 
 
-            {/* VERIFIKASI */}
+            {/* LABEL KARTU */}
             <p
               className="
                 absolute
@@ -747,7 +734,7 @@ export default function MuzakkiDashboard() {
                 max-w-[35%]
               "
             >
-              Scan untuk verifikasi
+              Kartu Digital Resmi UPZ
             </p>
 
           </div>
@@ -896,7 +883,7 @@ export default function MuzakkiDashboard() {
                     truncate
                   "
                 >
-                  {muzakki?.npwz || "BELUM TERDAFTAR"}
+                  {formatMuzakkiNpwz(muzakki, user) || "BELUM TERDAFTAR"}
                 </p>
 
               </div>
@@ -1162,12 +1149,31 @@ export default function MuzakkiDashboard() {
                     </td>
 
                     <td className="px-3 py-2.5">
-
-                      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[#dff6e8] text-[#16845d] font-semibold whitespace-nowrap">
-                        <CheckCircle size={12} />
-                        {item.status || "Lunas"}
-                      </span>
-
+                      {(() => {
+                        const statusText = item.status || "Lunas";
+                        const isLunas = statusText === "Lunas";
+                        const isDitolak = statusText === "Ditolak";
+                        return (
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-full font-semibold whitespace-nowrap ${
+                              isLunas
+                                ? "bg-[#dff6e8] text-[#16845d]"
+                                : isDitolak
+                                  ? "bg-red-100 text-red-700"
+                                  : "bg-amber-100 text-amber-800"
+                            }`}
+                          >
+                            {isLunas ? (
+                              <CheckCircle size={12} />
+                            ) : isDitolak ? (
+                              <XCircle size={12} />
+                            ) : (
+                              <Clock size={12} />
+                            )}
+                            {statusText}
+                          </span>
+                        );
+                      })()}
                     </td>
 
                   </tr>

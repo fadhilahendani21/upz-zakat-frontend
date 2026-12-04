@@ -10,6 +10,7 @@ import {
 import Card from "../../components/common/Card";
 import Button from "../../components/common/Button";
 import HighlightText from "../../components/common/HighlightText";
+import ErrorBanner from "../../components/common/ErrorBanner";
 import StatCard from "../../components/dashboard/StatCard";
 import {
   Pagination,
@@ -19,6 +20,7 @@ import {
 } from "../../components/dashboard/ui";
 import { formatRupiah } from "../../utils/formatRupiah";
 import { getTagihan, catatPembayaranTagihan } from "../../services/tagihanService";
+import { useToast } from "../../contexts/ToastContext";
 import { NumericFormat } from "react-number-format";
 
 // ── Konstanta ─────────────────────────────────────────────────────────────────
@@ -73,8 +75,8 @@ function ModalCatatBayar({ item, bulan, tahun, onClose, onSaved }) {
   async function handleSubmit(e) {
     e.preventDefault();
     const cleanNominal = Number(String(nominal).replace(/\D/g, ""));
-    if (!cleanNominal || cleanNominal <= 0) {
-      setError("Nominal pembayaran harus diisi dan lebih dari 0.");
+    if (!cleanNominal || cleanNominal < 1000) {
+      setError("Nominal pembayaran minimal Rp 1.000.");
       return;
     }
 
@@ -94,7 +96,7 @@ function ModalCatatBayar({ item, bulan, tahun, onClose, onSaved }) {
       onSaved?.();
       onClose();
     } catch (err) {
-      setError(err.message || "Gagal mencatat pembayaran.");
+      setError(err?.message || "Gagal mencatat pembayaran.");
     } finally {
       setLoading(false);
     }
@@ -174,7 +176,10 @@ function ModalCatatBayar({ item, bulan, tahun, onClose, onSaved }) {
                 <NumericFormat
                   placeholder="0"
                   value={nominal}
-                  onValueChange={(values) => setNominal(values.value)}
+                  onValueChange={(values) => {
+                    setNominal(values.value);
+                    setError("");
+                  }}
                   thousandSeparator="."
                   decimalSeparator=","
                   prefix="Rp "
@@ -267,9 +272,11 @@ function ModalRiwayat({ row, onClose }) {
 
 // ── Main Page: Tagihan Zakat ──────────────────────────────────────────────────
 export default function Tagihan() {
+  const toast = useToast();
   const [data, setData]       = useState([]);
   const [meta, setMeta]       = useState({ total: 0, current_page: 1, last_page: 1, total_nominal: 0, total_dibayar: 0, total_belum: 0 });
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   // Filter States
   const [search, setSearch]     = useState("");
@@ -279,13 +286,13 @@ export default function Tagihan() {
   const [tahun, setTahun]       = useState(THIS_YEAR);
   const [page, setPage]         = useState(1);
 
-  // Modals & Toast
+  // Modals
   const [modalBayar, setModalBayar]     = useState(null);
   const [modalRiwayat, setModalRiwayat] = useState(null);
-  const [toastMsg, setToastMsg]         = useState("");
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setLoadError("");
     try {
       const res = await getTagihan({
         search,
@@ -299,7 +306,8 @@ export default function Tagihan() {
       setData(res.data || []);
       setMeta(res.meta || { total: 0, current_page: 1, last_page: 1, total_nominal: 0, total_dibayar: 0, total_belum: 0 });
     } catch (err) {
-      console.error(err);
+      setData([]);
+      setLoadError(err?.message || "Gagal memuat data tagihan zakat.");
     } finally {
       setLoading(false);
     }
@@ -312,44 +320,40 @@ export default function Tagihan() {
 
   function handleExport() {
     if (!data.length) {
-      setToastMsg("Tidak ada data untuk diekspor pada filter ini.");
-      setTimeout(() => setToastMsg(""), 3000);
+      toast.info("Tidak ada data untuk diekspor pada filter ini.");
       return;
     }
-    const headers = ["Nama Muzakki", "NIP/NIK", "Komitmen", "Target Tagihan", "Sudah Dibayar", "Sisa Tagihan", "Status"];
-    const csvContent = [
-      headers.join(","),
-      ...data.map((row) => [
-        `"${row.nama}"`,
-        `"${row.nip || row.nik || "-"}"`,
-        `"${(row.rincian_kesepakatan || []).map((k) => `${k.jenis} (${k.frekuensi}: ${formatRupiah(k.nominal)})`).join("; ") || "-"}"`,
-        row.target_nominal,
-        row.total_dibayar,
-        row.sisa_tagihan,
-        row.status_bayar,
-      ].join(","))
-    ].join("\n");
+    try {
+      const esc = (v) => `"${String(v ?? "-").replace(/"/g, '""')}"`;
+      const headers = ["Nama Muzakki", "NIP/NIK", "Komitmen", "Target Tagihan", "Sudah Dibayar", "Sisa Tagihan", "Status"];
+      const csvContent = [
+        headers.join(","),
+        ...data.map((row) => [
+          esc(row.nama),
+          esc(row.nip || row.nik || "-"),
+          esc((row.rincian_kesepakatan || []).map((k) => `${k.jenis} (${k.frekuensi}: ${formatRupiah(k.nominal)})`).join("; ") || "-"),
+          row.target_nominal,
+          row.total_dibayar,
+          row.sisa_tagihan,
+          esc(STATUS_LABEL[row.status_bayar] ?? row.status_bayar),
+        ].join(","))
+      ].join("\n");
 
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `Data_Tagihan_Zakat_${bulan || "Semua"}_${tahun || "Semua"}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-    setToastMsg("Data berhasil diekspor ke CSV!");
-    setTimeout(() => setToastMsg(""), 3000);
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Data_Tagihan_Zakat_${bulan || "Semua"}_${tahun || "Semua"}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+      toast.success("Data tagihan halaman ini berhasil diekspor ke CSV.");
+    } catch {
+      toast.error("Gagal mengekspor data tagihan ke CSV.");
+    }
   }
 
   return (
     <div>
-      {/* Toast Notice */}
-      {toastMsg && (
-        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-gray-900 text-white text-xs font-medium shadow-lg animate-[fadeIn_0.15s_ease] flex items-center gap-2">
-          <span>{toastMsg}</span>
-        </div>
-      )}
-
       {/* Header Actions */}
       <div className="flex justify-end mb-4 -mt-3 relative z-20">
         <div className="flex items-center gap-2">
@@ -364,25 +368,31 @@ export default function Tagihan() {
         <StatCard
           icon={Wallet}
           label="Total Tagihan"
-          value={formatRupiah(meta.total_nominal || 0)}
+          value={loadError ? "—" : formatRupiah(meta.total_nominal || 0)}
           color="brand"
           loading={loading}
         />
         <StatCard
           icon={TrendingUp}
           label="Sudah Terkumpul"
-          value={formatRupiah(meta.total_dibayar || 0)}
+          value={loadError ? "—" : formatRupiah(meta.total_dibayar || 0)}
           color="emerald"
           loading={loading}
         />
         <StatCard
           icon={Users}
           label="Sisa Tunggakan"
-          value={formatRupiah(meta.total_belum || 0)}
+          value={loadError ? "—" : formatRupiah(meta.total_belum || 0)}
           color="amber"
           loading={loading}
         />
       </div>
+
+      {loadError && (
+        <div className="mb-4">
+          <ErrorBanner message={loadError} onRetry={fetchData} />
+        </div>
+      )}
 
       {/* Table Card */}
       <Card className="!p-0 overflow-hidden">
@@ -448,6 +458,12 @@ export default function Tagihan() {
                   <td colSpan={7} className="px-5 py-12 text-center">
                     <div className="w-7 h-7 border-2 border-gray-200 border-t-brand-500 rounded-full animate-spin mx-auto" />
                     <p className="text-gray-400 text-sm mt-3">Memuat data tagihan...</p>
+                  </td>
+                </tr>
+              ) : loadError ? (
+                <tr>
+                  <td colSpan={7} className="px-5 py-10 text-center text-gray-500 text-sm">
+                    Data tagihan tidak dapat dimuat. Klik <strong>Coba Lagi</strong> di atas.
                   </td>
                 </tr>
               ) : data.length === 0 ? (
@@ -568,8 +584,7 @@ export default function Tagihan() {
           tahun={tahun}
           onClose={() => setModalBayar(null)}
           onSaved={() => {
-            setToastMsg("Pembayaran berhasil dicatat.");
-            setTimeout(() => setToastMsg(""), 3000);
+            toast.success("Pembayaran zakat berhasil dicatat.");
             fetchData();
           }}
         />

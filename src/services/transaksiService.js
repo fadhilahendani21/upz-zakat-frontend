@@ -1,131 +1,152 @@
-/**
- * transaksiService.js
- * API call untuk menyimpan dan mengambil transaksi Pengumpulan dan Penyaluran.
- */
-
-const API_URL = import.meta.env.VITE_API_URL;
-
-function authHeaders() {
-  const token = localStorage.getItem("token");
-  return {
-    "Content-Type": "application/json",
-    "Accept": "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
-}
-
-function handle401(res) {
-  if (res.status === 401) {
-    localStorage.removeItem("token");
-    window.location.href = "/masuk";
-    throw new Error("Sesi habis.");
-  }
-}
+import { apiRequest } from "./apiClient";
 
 /**
  * GET /api/transaksi/pengumpulan
  */
-export async function getPengumpulan({ search = "", kategori = "", bulan = 0, tahun = 0, page = 1, perPage = 10 } = {}) {
+export async function getPengumpulan({
+  search = "",
+  kategori = "",
+  bulan = 0,
+  tahun = 0,
+  page = 1,
+  perPage = 10,
+} = {}) {
   const params = new URLSearchParams({ page, per_page: perPage });
-  if (search)  params.set("search", search);
+  if (search) params.set("search", search);
   if (kategori) params.set("kategori", kategori);
   if (bulan && bulan !== 0) params.set("bulan", bulan);
   if (tahun && tahun !== 0) params.set("tahun", tahun);
 
-  const res = await fetch(`${API_URL}/transaksi/pengumpulan?${params}`, { headers: authHeaders() });
-  handle401(res);
-  if (!res.ok) throw new Error("Gagal mengambil data pengumpulan.");
-  return res.json(); // { data, meta }
+  return apiRequest(`/transaksi/pengumpulan?${params}`, {
+    auth: "staff",
+    fallbackError: "Gagal mengambil data pengumpulan.",
+  });
 }
 
 /**
  * GET /api/transaksi/penyaluran
  */
-export async function getPenyaluran({ search = "", bulan = 0, tahun = 0, page = 1, perPage = 10 } = {}) {
+export async function getPenyaluran({
+  search = "",
+  bulan = 0,
+  tahun = 0,
+  page = 1,
+  perPage = 10,
+} = {}) {
   const params = new URLSearchParams({ page, per_page: perPage });
   if (search) params.set("search", search);
   if (bulan && bulan !== 0) params.set("bulan", bulan);
   if (tahun && tahun !== 0) params.set("tahun", tahun);
 
-  const res = await fetch(`${API_URL}/transaksi/penyaluran?${params}`, { headers: authHeaders() });
-  handle401(res);
-  if (!res.ok) throw new Error("Gagal mengambil data penyaluran.");
-  return res.json(); // { data, meta }
+  return apiRequest(`/transaksi/penyaluran?${params}`, {
+    auth: "staff",
+    fallbackError: "Gagal mengambil data penyaluran.",
+  });
 }
 
 /**
  * POST /api/transaksi/pengumpulan
  */
-export async function savePengumpulan({ muzakki_id, kategori, nominal, metode, keterangan }) {
-  if (!API_URL) throw new Error("API tidak terkonfigurasi.");
-
-  const res = await fetch(`${API_URL}/transaksi/pengumpulan`, {
+export async function savePengumpulan({
+  muzakki_id,
+  kategori,
+  nominal,
+  metode,
+  keterangan,
+}) {
+  return apiRequest("/transaksi/pengumpulan", {
     method: "POST",
-    headers: authHeaders(),
-    body: JSON.stringify({ muzakki_id, kategori, nominal: Number(nominal), metode, keterangan }),
+    body: {
+      muzakki_id,
+      kategori,
+      nominal: Number(nominal),
+      metode,
+      keterangan,
+    },
+    auth: "staff",
+    fallbackError: "Gagal menyimpan transaksi pengumpulan.",
   });
-  handle401(res);
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    const msg = err.message ?? Object.values(err.errors ?? {}).flat().join(", ") ?? "Gagal menyimpan.";
-    throw new Error(msg);
-  }
-  return res.json();
 }
 
 /**
  * POST /api/transaksi/penyaluran
  */
-export async function savePenyaluran({ mustahik_id, program_id, program, nominal, metode, keterangan }) {
-  if (!API_URL) throw new Error("API tidak terkonfigurasi.");
-
-  const res = await fetch(`${API_URL}/transaksi/penyaluran`, {
+export async function savePenyaluran({
+  mustahik_id,
+  program_id,
+  program,
+  nominal,
+  metode,
+  keterangan,
+}) {
+  return apiRequest("/transaksi/penyaluran", {
     method: "POST",
-    headers: authHeaders(),
-    body: JSON.stringify({ mustahik_id, program_id, program, nominal: Number(nominal), metode, keterangan }),
+    body: {
+      mustahik_id,
+      program_id,
+      program,
+      nominal: Number(nominal),
+      metode,
+      keterangan,
+    },
+    auth: "staff",
+    fallbackError: "Gagal menyimpan transaksi penyaluran.",
   });
-  handle401(res);
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    const msg = err.message ?? Object.values(err.errors ?? {}).flat().join(", ") ?? "Gagal menyimpan.";
-    throw new Error(msg);
-  }
-  return res.json();
 }
 
 /**
  * GET all transactions (masuk + keluar) combined for Transaksi page.
  */
-export async function getAllTransaksi({ search = "", dateFrom = "", dateTo = "", jenis = "" } = {}) {
+export async function getAllTransaksi({
+  search = "",
+  dateFrom = "",
+  dateTo = "",
+  jenis = "",
+} = {}) {
   const params = new URLSearchParams({ per_page: 200 });
   if (search) params.set("search", search);
 
-  const [resMasuk, resKeluar] = await Promise.all([
-    fetch(`${API_URL}/transaksi/pengumpulan?${params}`, { headers: authHeaders() }),
-    fetch(`${API_URL}/transaksi/penyaluran?${params}`, { headers: authHeaders() }),
+  const [masukJson, keluarJson] = await Promise.all([
+    apiRequest(`/transaksi/pengumpulan?${params}`, {
+      auth: "staff",
+      fallbackError: "Gagal mengambil data transaksi masuk.",
+    }),
+    apiRequest(`/transaksi/penyaluran?${params}`, {
+      auth: "staff",
+      fallbackError: "Gagal mengambil data transaksi keluar.",
+    }),
   ]);
 
-  handle401(resMasuk);
-  handle401(resKeluar);
+  const masukRows = (masukJson?.data || []).map((t) => ({
+    ...t,
+    status: "Masuk",
+  }));
+  const keluarRows = (keluarJson?.data || []).map((t) => ({
+    ...t,
+    status: "Keluar",
+  }));
 
-  const [masukJson, keluarJson] = await Promise.all([resMasuk.json(), resKeluar.json()]);
-
-  const masukRows = (masukJson.data || []).map((t) => ({ ...t, status: "Masuk" }));
-  const keluarRows = (keluarJson.data || []).map((t) => ({ ...t, status: "Keluar" }));
-
-  let rows = [...masukRows, ...keluarRows].sort((a, b) =>
-    new Date(b.tanggal) - new Date(a.tanggal)
+  let rows = [...masukRows, ...keluarRows].sort(
+    (a, b) => new Date(b.tanggal) - new Date(a.tanggal)
   );
 
-  if (jenis === "Masuk")  rows = masukRows.sort((a, b) => new Date(b.tanggal) - new Date(a.tanggal));
-  if (jenis === "Keluar") rows = keluarRows.sort((a, b) => new Date(b.tanggal) - new Date(a.tanggal));
+  if (jenis === "Masuk") {
+    rows = masukRows.sort((a, b) => new Date(b.tanggal) - new Date(a.tanggal));
+  }
+  if (jenis === "Keluar") {
+    rows = keluarRows.sort((a, b) => new Date(b.tanggal) - new Date(a.tanggal));
+  }
   if (dateFrom) rows = rows.filter((r) => r.tanggal >= dateFrom);
-  if (dateTo)   rows = rows.filter((r) => r.tanggal.slice(0, 10) <= dateTo);
+  if (dateTo) rows = rows.filter((r) => String(r.tanggal || "").slice(0, 10) <= dateTo);
 
   return {
     rows,
-    totalMasuk: masukJson.meta?.total_nominal ?? masukRows.reduce((s, r) => s + r.nominal, 0),
-    totalKeluar: keluarJson.meta?.total_nominal ?? keluarRows.reduce((s, r) => s + r.nominal, 0),
+    totalMasuk:
+      masukJson?.meta?.total_nominal ??
+      masukRows.reduce((s, r) => s + Number(r.nominal || 0), 0),
+    totalKeluar:
+      keluarJson?.meta?.total_nominal ??
+      keluarRows.reduce((s, r) => s + Number(r.nominal || 0), 0),
     totalTransaksi: masukRows.length + keluarRows.length,
   };
 }
@@ -134,35 +155,33 @@ export async function getAllTransaksi({ search = "", dateFrom = "", dateTo = "",
  * GET saldo kas: total masuk - total keluar dari seluruh transaksi.
  */
 export async function getDashboardSaldo() {
-  const [resMasuk, resKeluar] = await Promise.all([
-    fetch(`${API_URL}/transaksi/pengumpulan?per_page=1`, { headers: authHeaders() }),
-    fetch(`${API_URL}/transaksi/penyaluran?per_page=1`, { headers: authHeaders() }),
+  const [masukJson, keluarJson] = await Promise.all([
+    apiRequest("/transaksi/pengumpulan?per_page=1", {
+      auth: "staff",
+      fallbackError: "Gagal mengambil saldo pengumpulan.",
+    }),
+    apiRequest("/transaksi/penyaluran?per_page=1", {
+      auth: "staff",
+      fallbackError: "Gagal mengambil saldo penyaluran.",
+    }),
   ]);
-  handle401(resMasuk);
-  handle401(resKeluar);
-  const [masukJson, keluarJson] = await Promise.all([resMasuk.json(), resKeluar.json()]);
+
+  const totalMasuk = Number(masukJson?.meta?.total_nominal ?? 0);
+  const totalKeluar = Number(keluarJson?.meta?.total_nominal ?? 0);
   return {
-    totalMasuk:  masukJson.meta?.total_nominal  ?? 0,
-    totalKeluar: keluarJson.meta?.total_nominal ?? 0,
-    saldo: (masukJson.meta?.total_nominal ?? 0) - (keluarJson.meta?.total_nominal ?? 0),
+    totalMasuk,
+    totalKeluar,
+    saldo: totalMasuk - totalKeluar,
   };
 }
 
 /**
- * DELETE /api/transaksi/{id}
- * Hapus transaksi berdasarkan ID. Hanya Administrator.
+ * DELETE /api/transaksi/{id} (khusus Administrator)
  */
 export async function deleteTransaksi(id) {
-  if (!API_URL) throw new Error("API tidak terkonfigurasi.");
-
-  const res = await fetch(`${API_URL}/transaksi/${id}`, {
+  return apiRequest(`/transaksi/${id}`, {
     method: "DELETE",
-    headers: authHeaders(),
+    auth: "staff",
+    fallbackError: "Gagal menghapus transaksi.",
   });
-  handle401(res);
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.message ?? "Gagal menghapus transaksi.");
-  }
-  return res.json();
 }

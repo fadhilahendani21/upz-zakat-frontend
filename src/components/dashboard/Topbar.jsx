@@ -20,9 +20,9 @@ import {
   getNotifications,
   markNotificationAsRead,
   markAllNotificationsAsRead,
-  addNotification,
 } from "../../services/notificationService";
 import { getPendingRequestCount } from "../../services/agreementService";
+import { formatWhatsAppPhone } from "../../utils/storage";
 import HelpModal from "./HelpModal";
 import NotificationModal from "./NotificationModal";
 
@@ -72,31 +72,24 @@ export default function Topbar({ title, subtitle, onMenuClick }) {
     };
   }, [loadNotifs]);
 
-  // Polling pending agreement count setiap 60 detik
+  // Polling pending agreement count setiap 60 detik (tidak diduplikasi ke localStorage)
   useEffect(() => {
+    let active = true;
     async function fetchAgreementCount() {
       try {
         const res = await getPendingRequestCount();
-        const count = res?.count ?? 0;
-        setPendingAgreementCount(count);
-        // Inject notifikasi ke panel jika ada pending baru
-        if (count > 0) {
-          addNotification({
-            id: "notif-agreement-pending",
-            type: "agreement",
-            icon: "📋",
-            title: `${count} Permintaan Perubahan Kesepakatan`,
-            desc: `Terdapat ${count} permohonan perubahan kesepakatan zakat yang menunggu persetujuan.`,
-            targetUrl: "/dashboard/zakat-requests",
-            actionLabel: "Tinjau Permohonan",
-            timestamp: Date.now(),
-          });
-        }
-      } catch { /* abaikan */ }
+        if (!active) return;
+        setPendingAgreementCount(Number(res?.count) || 0);
+      } catch {
+        // 401 ditangani oleh apiClient; error non-kritis polling diabaikan
+      }
     }
     fetchAgreementCount();
     const interval = setInterval(fetchAgreementCount, 60_000);
-    return () => clearInterval(interval);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
   }, []);
 
   // Update tanggal tiap 60 detik (tidak perlu lebih sering)
@@ -146,6 +139,7 @@ export default function Topbar({ title, subtitle, onMenuClick }) {
   };
 
   const unreadCount = notifs.filter((n) => n.unread).length;
+  const totalBadgeCount = unreadCount + pendingAgreementCount;
 
   const tanggalMasehi = today.toLocaleDateString("id-ID", {
     weekday: "long", day: "numeric", month: "long", year: "numeric",
@@ -194,9 +188,9 @@ export default function Topbar({ title, subtitle, onMenuClick }) {
               aria-label="Notifikasi"
             >
               <Bell size={20} />
-              {(unreadCount + pendingAgreementCount) > 0 && (
-                <span className="absolute top-1 right-1 w-4 h-4 text-[10px] font-bold flex items-center justify-center bg-brand-600 text-white rounded-full ring-2 ring-white">
-                  {unreadCount + pendingAgreementCount}
+              {totalBadgeCount > 0 && (
+                <span className="absolute top-1 right-1 min-w-4 h-4 px-1 text-[10px] font-bold flex items-center justify-center bg-brand-600 text-white rounded-full ring-2 ring-white">
+                  {totalBadgeCount > 99 ? "99+" : totalBadgeCount}
                 </span>
               )}
             </button>
@@ -206,9 +200,9 @@ export default function Topbar({ title, subtitle, onMenuClick }) {
                 <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 bg-gray-50/70">
                   <div className="flex items-center gap-2">
                     <h3 className="font-semibold text-gray-800 text-sm">Notifikasi</h3>
-                    {unreadCount > 0 && (
+                    {totalBadgeCount > 0 && (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-brand-600 text-white">
-                        {unreadCount} baru
+                        {totalBadgeCount} baru
                       </span>
                     )}
                   </div>
@@ -223,7 +217,32 @@ export default function Topbar({ title, subtitle, onMenuClick }) {
                 </div>
 
                 <div className="divide-y divide-gray-50 max-h-72 overflow-y-auto">
-                  {notifs.length === 0 ? (
+                  {pendingAgreementCount > 0 && (
+                    <div
+                      onClick={() => {
+                        setOpenDropdown(null);
+                        navigate("/dashboard/zakat-requests");
+                      }}
+                      className="flex gap-3 px-4 py-3 cursor-pointer bg-amber-50/70 hover:bg-amber-50 transition-colors"
+                    >
+                      <span className="text-xl shrink-0 mt-0.5">📋</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <p className="text-xs sm:text-sm leading-tight truncate font-bold text-amber-900">
+                            {pendingAgreementCount} Permintaan Revisi Kesepakatan
+                          </p>
+                          <span className="text-[10px] text-amber-700 font-semibold shrink-0">
+                            Pending
+                          </span>
+                        </div>
+                        <p className="text-xs text-amber-800/80 mt-0.5 line-clamp-2 leading-relaxed">
+                          Terdapat {pendingAgreementCount} usulan perubahan kesepakatan zakat yang menunggu persetujuan.
+                        </p>
+                      </div>
+                      <div className="w-2 h-2 rounded-full bg-amber-500 shrink-0 mt-1.5" />
+                    </div>
+                  )}
+                  {notifs.length === 0 && pendingAgreementCount === 0 ? (
                     <div className="py-8 text-center px-4">
                       <p className="text-xs text-gray-400">Tidak ada notifikasi baru</p>
                     </div>
@@ -319,18 +338,23 @@ export default function Topbar({ title, subtitle, onMenuClick }) {
                     </div>
                   </button>
 
-                  {settings?.profil?.telepon && (
+                  {(settings?.profil?.whatsapp || settings?.profil?.telepon) && (
                     <button
                       onClick={() => {
                         setOpenDropdown(null);
-                        window.open(`https://wa.me/${settings.profil.telepon.replace(/[^0-9]/g, "")}`);
+                        const waNum = formatWhatsAppPhone(
+                          settings.profil.whatsapp || settings.profil.telepon
+                        );
+                        if (waNum) window.open(`https://wa.me/${waNum}`, "_blank", "noopener,noreferrer");
                       }}
                       className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 transition-colors text-left"
                     >
                       <Phone size={16} className="text-green-600 shrink-0" />
                       <div>
                         <p className="font-medium text-xs sm:text-sm">WhatsApp Pengurus</p>
-                        <p className="text-[10px] text-gray-400">{settings.profil.telepon}</p>
+                        <p className="text-[10px] text-gray-400">
+                          {settings.profil.whatsapp || settings.profil.telepon}
+                        </p>
                       </div>
                     </button>
                   )}

@@ -161,7 +161,9 @@ export default function HitungZakatPage() {
     kadarZakatPersen: Number(settings?.zakat?.kadarZakatPersen) || 2.5,
   };
 
-  const hasilPenghasilan = hitungZakatPenghasilan(penghasilan, customConfig);
+  const hasilPenghasilan = hitungZakatPenghasilan(penghasilan, customConfig, {
+    requireNisab: true,
+  });
 
   // ======================================================
   // ZAKAT MAAL
@@ -300,13 +302,15 @@ export default function HitungZakatPage() {
               wajib={hasilPenghasilan.wajibZakat}
               jumlah={hasilPenghasilan.jumlahZakat}
               keterangan={
-                hasilPenghasilan.wajibZakat
-                  ? `Dihitung ${hasilPenghasilan.kadarZakatPersen}% dari penghasilan bulanan Anda.`
-                  : `Penghasilan bulanan Anda belum mencapai nisab minimum (${formatRupiah(hasilPenghasilan.nisabBulan)}/bulan).`
+                penghasilan <= 0
+                  ? "Masukkan penghasilan bulanan Anda untuk menghitung kewajiban zakat."
+                  : hasilPenghasilan.wajibZakat
+                    ? `Dihitung ${hasilPenghasilan.kadarZakatPersen}% dari penghasilan bulanan Anda.`
+                    : `Penghasilan bulanan Anda belum mencapai nisab minimum (${formatRupiah(hasilPenghasilan.nisabBulan)}/bulan). Anda tetap dapat berinfak atau bersedekah sesuai kemampuan.`
               }
             />
 
-            {hasilPenghasilan.wajibZakat && (
+            {hasilPenghasilan.wajibZakat && hasilPenghasilan.jumlahZakat > 0 && (
               <Button
                 icon={ArrowRight}
                 className="w-full"
@@ -475,23 +479,29 @@ export default function HitungZakatPage() {
 
 
             <HasilCard
-              wajib={jumlahJiwa > 0}
+              wajib={hasilFitrah.jumlahZakat > 0}
               jumlah={hasilFitrah.jumlahZakat}
-              keterangan={`Total untuk ${jumlahJiwa} jiwa.`}
+              keterangan={
+                Number(jumlahJiwa) > 0
+                  ? `Total untuk ${jumlahJiwa} jiwa.`
+                  : "Masukkan minimal 1 jiwa untuk menghitung zakat fitrah."
+              }
             />
 
-            <Button
-              icon={ArrowRight}
-              className="w-full"
-              onClick={() =>
-                goBayar(
-                  hasilFitrah.jumlahZakat,
-                  "zakat-fitrah"
-                )
-              }
-            >
-              Tunaikan Sekarang
-            </Button>
+            {hasilFitrah.jumlahZakat > 0 && (
+              <Button
+                icon={ArrowRight}
+                className="w-full"
+                onClick={() =>
+                  goBayar(
+                    hasilFitrah.jumlahZakat,
+                    "zakat-fitrah"
+                  )
+                }
+              >
+                Tunaikan Sekarang
+              </Button>
+            )}
 
           </div>
         )}

@@ -14,6 +14,7 @@ import {
 import Card from "../../components/common/Card";
 import Button from "../../components/common/Button";
 import HighlightText from "../../components/common/HighlightText";
+import ErrorBanner from "../../components/common/ErrorBanner";
 import StatCard from "../../components/dashboard/StatCard";
 import {
   Pagination,
@@ -28,6 +29,7 @@ import {
   updateJurnal,
   deleteJurnal,
 } from "../../services/jurnalService";
+import { useToast } from "../../contexts/ToastContext";
 import { NumericFormat } from "react-number-format";
 
 const AKUN_PRESETS = [
@@ -113,10 +115,10 @@ function ModalForm({ initial, onClose, onSaved }) {
       } else {
         await createJurnal(payload);
       }
-      onSaved?.();
+      onSaved?.(isEdit);
       onClose();
     } catch (err) {
-      setError(err.message || "Terjadi kesalahan saat menyimpan.");
+      setError(err?.message || "Terjadi kesalahan saat menyimpan.");
     } finally {
       setLoading(false);
     }
@@ -433,6 +435,7 @@ function ModalHapus({ jurnal, onClose, onDeleted }) {
 
 // ── Halaman Utama Jurnal ──────────────────────────────────────────────────────
 export default function Jurnal() {
+  const toast = useToast();
   const [data, setData] = useState([]);
   const [meta, setMeta] = useState({
     total: 0,
@@ -443,6 +446,7 @@ export default function Jurnal() {
     saldo_bersih: 0,
   });
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   // Filters
   const [search, setSearch] = useState("");
@@ -458,6 +462,7 @@ export default function Jurnal() {
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setLoadError("");
     try {
       const res = await getJurnal({
         search,
@@ -479,7 +484,8 @@ export default function Jurnal() {
         }
       );
     } catch (err) {
-      console.error(err);
+      setData([]);
+      setLoadError(err?.message || "Gagal memuat data jurnal pembukuan.");
     } finally {
       setLoading(false);
     }
@@ -512,7 +518,7 @@ export default function Jurnal() {
         <StatCard
           icon={ArrowDownLeft}
           label="Total Debit (Masuk)"
-          value={formatRupiah(meta.total_debit ?? 0)}
+          value={loadError ? "—" : formatRupiah(meta.total_debit ?? 0)}
           color="emerald"
           sub="Penerimaan dana kas"
           loading={loading}
@@ -520,7 +526,7 @@ export default function Jurnal() {
         <StatCard
           icon={ArrowUpRight}
           label="Total Kredit (Keluar)"
-          value={formatRupiah(meta.total_kredit ?? 0)}
+          value={loadError ? "—" : formatRupiah(meta.total_kredit ?? 0)}
           color="amber"
           sub="Pengeluaran & penyaluran"
           loading={loading}
@@ -528,7 +534,7 @@ export default function Jurnal() {
         <StatCard
           icon={Wallet}
           label="Posisi Saldo Jurnal"
-          value={formatRupiah(meta.saldo_bersih ?? 0)}
+          value={loadError ? "—" : formatRupiah(meta.saldo_bersih ?? 0)}
           color={(meta.saldo_bersih ?? 0) >= 0 ? "brand" : "red"}
           sub="Debit dikurangi Kredit"
           loading={loading}
@@ -536,12 +542,18 @@ export default function Jurnal() {
         <StatCard
           icon={Receipt}
           label="Total Entri"
-          value={`${meta.total ?? 0} Transaksi`}
+          value={loadError ? "—" : `${meta.total ?? 0} Transaksi`}
           color="blue"
           sub="Jumlah baris jurnal tercatat"
           loading={loading}
         />
       </div>
+
+      {loadError && (
+        <div className="mb-4">
+          <ErrorBanner message={loadError} onRetry={fetchData} />
+        </div>
+      )}
 
       {/* Table Card */}
       <Card className="!p-0 overflow-hidden">
@@ -640,6 +652,12 @@ export default function Jurnal() {
                   <td colSpan={6} className="px-5 py-12 text-center">
                     <div className="w-7 h-7 border-2 border-gray-200 border-t-brand-500 rounded-full animate-spin mx-auto" />
                     <p className="text-gray-400 text-sm mt-3">Memuat data jurnal...</p>
+                  </td>
+                </tr>
+              ) : loadError ? (
+                <tr>
+                  <td colSpan={6} className="px-5 py-10 text-center text-gray-500 text-sm">
+                    Data jurnal tidak dapat dimuat. Klik <strong>Coba Lagi</strong> di atas.
                   </td>
                 </tr>
               ) : data.length === 0 ? (
@@ -744,7 +762,12 @@ export default function Jurnal() {
         <ModalForm
           initial={modalForm.mode === "edit" ? modalForm.data : null}
           onClose={() => setModalForm(null)}
-          onSaved={fetchData}
+          onSaved={(wasEdit) => {
+            toast.success(
+              wasEdit ? "Entri jurnal berhasil diperbarui." : "Entri jurnal berhasil ditambahkan."
+            );
+            fetchData();
+          }}
         />
       )}
 
@@ -760,6 +783,7 @@ export default function Jurnal() {
           jurnal={modalHapus}
           onClose={() => setModalHapus(null)}
           onDeleted={() => {
+            toast.success("Entri jurnal berhasil dihapus.");
             if (data.length === 1 && page > 1) {
               setPage((p) => p - 1);
             } else {

@@ -1,15 +1,15 @@
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { Wallet, HandCoins, Landmark, Users, ChevronDown } from "lucide-react";
 import StatCard from "../../components/dashboard/StatCard";
 import LineChartCard from "../../components/dashboard/LineChartCard";
 import DonutChartCard from "../../components/dashboard/DonutChartCard";
 import TransactionList from "../../components/dashboard/TransactionList";
 import ProgramProgress from "../../components/dashboard/ProgramProgress";
+import ErrorBanner from "../../components/common/ErrorBanner";
 import { getAllDashboardData } from "../../services/dashboardService";
-import { isDemoMode } from "../../services/authService";
+import { getStaffToken } from "../../services/apiClient";
 import { formatRupiah } from "../../utils/formatRupiah";
-
-const IS_DEMO = isDemoMode();
 
 // Buat opsi tahun: 3 tahun ke belakang + tahun ini + All Time
 const THIS_YEAR  = new Date().getFullYear();
@@ -22,6 +22,7 @@ const TAHUN_OPTIONS = [
 ];
 
 export default function DashboardHome() {
+  const navigate = useNavigate();
   const [tahun, setTahun]     = useState(THIS_YEAR);
   const [stats, setStats]       = useState(null);
   const [ringkasan, setRingkasan] = useState([]);
@@ -42,19 +43,19 @@ export default function DashboardHome() {
       setTransaksi(data.transaksi);
       setProgram(data.program);
     } catch (err) {
-      setError(err.message ?? "Gagal memuat data dashboard.");
+      setError(err?.message || "Gagal memuat data dashboard.");
     } finally {
       setLoading(false);
     }
   }
 
   useEffect(() => {
-    const token = localStorage.getItem("token");
-    if (!token && !IS_DEMO) {
-      window.location.href = "/masuk";
+    if (!getStaffToken()) {
+      navigate("/masuk", { replace: true });
       return;
     }
     fetchData(tahun);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function handleTahunChange(val) {
@@ -76,33 +77,21 @@ export default function DashboardHome() {
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
-        <p className="text-red-500 font-medium">{error}</p>
-        <button
-          onClick={() => fetchData(tahun)}
-          className="px-4 py-2 bg-green-600 text-white text-sm rounded-lg hover:bg-green-700 transition"
-        >
-          Coba Lagi
-        </button>
+      <div className="flex items-center justify-center min-h-[60vh]">
+        <div className="w-full max-w-md">
+          <ErrorBanner
+            variant="card"
+            title="Gagal Memuat Data Dashboard"
+            message={error}
+            onRetry={() => fetchData(tahun)}
+          />
+        </div>
       </div>
     );
   }
 
   return (
     <div>
-      {/* Banner Mode Demo */}
-      {IS_DEMO && (
-        <div className="flex items-center gap-2 bg-amber-50 border border-amber-200 text-amber-800 text-sm px-4 py-2.5 rounded-xl mb-5">
-          <span className="text-base">⚠️</span>
-          <span>
-            <strong>Mode Demo</strong> — Data yang ditampilkan adalah data dummy.
-            Hubungkan ke backend dengan mengisi{" "}
-            <code className="bg-amber-100 px-1 rounded">VITE_API_URL</code> di file{" "}
-            <code className="bg-amber-100 px-1 rounded">.env</code> untuk data real.
-          </span>
-        </div>
-      )}
-
       {/* Filter Tahun */}
       <div className="flex items-center justify-between mb-5">
         <p className="text-sm text-gray-500">

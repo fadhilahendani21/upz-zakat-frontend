@@ -11,6 +11,7 @@ import {
   Wallet,
 } from "lucide-react";
 import StatCard from "../../components/dashboard/StatCard";
+import ErrorBanner from "../../components/common/ErrorBanner";
 import { getLaporanRingkasan } from "../../services/donasiService";
 
 function formatRupiah(v) {
@@ -43,11 +44,13 @@ export default function LaporanKeuangan() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     setError("");
+    setLaporan(null);
     try {
       const res = await getLaporanRingkasan(tahun);
       setLaporan(res);
     } catch (err) {
-      setError(err.message ?? "Gagal memuat laporan.");
+      setLaporan(null);
+      setError(err?.message || "Gagal memuat laporan keuangan.");
     } finally {
       setLoading(false);
     }
@@ -96,7 +99,12 @@ export default function LaporanKeuangan() {
       </div>
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">{error}</div>
+        <ErrorBanner
+          variant="card"
+          title="Gagal Memuat Laporan Keuangan"
+          message={error}
+          onRetry={fetchData}
+        />
       )}
 
       {loading ? (

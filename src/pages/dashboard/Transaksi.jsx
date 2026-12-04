@@ -13,8 +13,10 @@ import {
 } from "lucide-react";
 import StatCard from "../../components/dashboard/StatCard";
 import ConfirmModal from "../../components/common/ConfirmModal";
+import ErrorBanner from "../../components/common/ErrorBanner";
 import { getAllTransaksi, deleteTransaksi } from "../../services/transaksiService";
 import { getUser } from "../../services/authService";
+import { useToast } from "../../contexts/ToastContext";
 
 function formatRupiah(value) {
   return new Intl.NumberFormat("id-ID", {
@@ -38,6 +40,7 @@ function formatJam(iso) {
 }
 
 export default function Transaksi() {
+  const toast = useToast();
   const user = getUser();
   const isAdmin = user?.role === "administrator";
 
@@ -45,6 +48,7 @@ export default function Transaksi() {
   const [totalMasuk, setTotalMasuk] = useState(0);
   const [totalKeluar, setTotalKeluar] = useState(0);
   const [loading, setLoading]       = useState(true);
+  const [loadError, setLoadError]   = useState("");
 
   const [jenisFilter, setJenisFilter]   = useState("Semua");
   const [search, setSearch]             = useState("");
@@ -60,6 +64,7 @@ export default function Transaksi() {
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setLoadError("");
     try {
       const res = await getAllTransaksi({
         search,
@@ -71,7 +76,8 @@ export default function Transaksi() {
       setTotalMasuk(res.totalMasuk);
       setTotalKeluar(res.totalKeluar);
     } catch (err) {
-      console.error(err);
+      setAllRows([]);
+      setLoadError(err?.message || "Gagal memuat data transaksi.");
     } finally {
       setLoading(false);
     }
@@ -87,9 +93,10 @@ export default function Transaksi() {
       if (selectedRow?.id === rowToDelete.id) {
         setSelectedRow(null);
       }
+      toast.success("Transaksi berhasil dihapus.");
       fetchData();
     } catch (err) {
-      setDeleteError(err.message || "Gagal menghapus transaksi.");
+      setDeleteError(err?.message || "Gagal menghapus transaksi.");
     } finally {
       setIsDeleting(false);
     }
@@ -106,38 +113,18 @@ export default function Transaksi() {
     [allRows, page]
   );
 
-  const summaryCards = [
-    {
-      label: "Total Transaksi",
-      value: `${allRows.length} Transaksi`,
-      meta: jenisFilter !== "Semua" ? `Filter: ${jenisFilter}` : "Semua jenis transaksi",
-      icon: Wallet,
-      accent: "green",
-    },
-    {
-      label: "Total Kas Masuk",
-      value: formatRupiah(totalMasuk),
-      meta: "Akumulasi seluruh pengumpulan",
-      icon: ArrowDownLeft,
-      accent: "green",
-    },
-    {
-      label: "Total Kas Keluar",
-      value: formatRupiah(totalKeluar),
-      meta: "Akumulasi seluruh penyaluran",
-      icon: ArrowUpRight,
-      accent: "amber",
-    },
-  ];
-
   return (
     <div className="space-y-6">
       {/* Summary Cards */}
       <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <StatCard icon={Wallet}        label="Saldo Bersih"      value={formatRupiah(totalMasuk - totalKeluar)} color="brand"   loading={loading} />
-        <StatCard icon={ArrowDownLeft} label="Total Kas Masuk"   value={formatRupiah(totalMasuk)}               color="emerald" loading={loading} />
-        <StatCard icon={ArrowUpRight}  label="Total Kas Keluar"  value={formatRupiah(totalKeluar)}              color="amber"   loading={loading} />
+        <StatCard icon={Wallet}        label="Saldo Bersih"      value={loadError ? "—" : formatRupiah(totalMasuk - totalKeluar)} color="brand"   loading={loading} />
+        <StatCard icon={ArrowDownLeft} label="Total Kas Masuk"   value={loadError ? "—" : formatRupiah(totalMasuk)}               color="emerald" loading={loading} />
+        <StatCard icon={ArrowUpRight}  label="Total Kas Keluar"  value={loadError ? "—" : formatRupiah(totalKeluar)}              color="amber"   loading={loading} />
       </section>
+
+      {loadError && (
+        <ErrorBanner message={loadError} onRetry={fetchData} />
+      )}
 
       {/* Filter Bar */}
       <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
@@ -219,6 +206,12 @@ export default function Transaksi() {
                   <td colSpan={7} className="px-5 py-12 text-center">
                     <div className="w-7 h-7 border-2 border-gray-200 border-t-brand-500 rounded-full animate-spin mx-auto" />
                     <p className="text-gray-400 text-sm mt-3">Memuat data transaksi...</p>
+                  </td>
+                </tr>
+              ) : loadError ? (
+                <tr>
+                  <td colSpan={7} className="px-5 py-10 text-center text-sm text-gray-500">
+                    Data transaksi tidak dapat dimuat. Klik <strong>Coba Lagi</strong> di atas.
                   </td>
                 </tr>
               ) : pagedRows.length === 0 ? (

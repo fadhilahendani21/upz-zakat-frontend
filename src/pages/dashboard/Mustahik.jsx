@@ -6,12 +6,14 @@ import {
 import Card from "../../components/common/Card";
 import Button from "../../components/common/Button";
 import HighlightText from "../../components/common/HighlightText";
+import ErrorBanner from "../../components/common/ErrorBanner";
 import StatCard from "../../components/dashboard/StatCard";
 import { Pagination, SearchInput, FilterSelect } from "../../components/dashboard/ui";
 import {
   getMustahik, createMustahik, updateMustahik, deleteMustahik,
 } from "../../services/mustahikService";
 import { getSettings } from "../../services/settingService";
+import { useToast } from "../../contexts/ToastContext";
 
 const DEFAULT_ASNAF = [
   "Fakir",
@@ -72,7 +74,7 @@ function ModalForm({ initial, onClose, onSaved }) {
 
   const set = useCallback((field, val) => {
     setForm((f) => ({ ...f, [field]: val }));
-    setErrors((e) => ({ ...e, [field]: undefined }));
+    setErrors((e) => ({ ...e, [field]: undefined, _global: undefined }));
   }, []);
 
   function validate() {
@@ -90,9 +92,9 @@ function ModalForm({ initial, onClose, onSaved }) {
     try {
       if (isEdit) await updateMustahik(initial.id, form);
       else         await createMustahik(form);
-      onSaved();
+      onSaved(isEdit);
     } catch (err) {
-      setErrors({ _global: err.message });
+      setErrors({ _global: err?.message || "Gagal menyimpan data mustahik." });
     } finally {
       setLoading(false);
     }
@@ -202,9 +204,11 @@ function ModalHapus({ mustahik, onClose, onDeleted }) {
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export default function Mustahik() {
+  const toast = useToast();
   const [data, setData]             = useState([]);
   const [meta, setMeta]             = useState({ total: 0, total_kontak: 0, current_page: 1, last_page: 1 });
   const [loading, setLoading]       = useState(true);
+  const [loadError, setLoadError]   = useState("");
   const [search, setSearch]         = useState("");
   const [kategoriFilter, setKategoriFilter] = useState("");
   const [page, setPage]             = useState(1);
@@ -215,12 +219,14 @@ export default function Mustahik() {
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setLoadError("");
     try {
       const res = await getMustahik({ search, kategori: kategoriFilter, page, perPage: 10 });
       setData(res.data || []);
       setMeta(res.meta || { total: 0, total_kontak: 0, current_page: 1, last_page: 1 });
     } catch (err) {
-      console.error(err);
+      setData([]);
+      setLoadError(err?.message || "Gagal memuat data mustahik.");
     } finally {
       setLoading(false);
     }
@@ -231,13 +237,19 @@ export default function Mustahik() {
     return () => clearTimeout(t);
   }, [fetchData, search]);
 
-  function handleSaved() {
+  function handleSaved(wasEdit) {
     setModalForm(null);
+    toast.success(
+      wasEdit
+        ? "Data mustahik berhasil diperbarui."
+        : "Data mustahik baru berhasil ditambahkan."
+    );
     fetchData();
   }
 
   function handleDeleted() {
     setModalHapus(null);
+    toast.success("Data mustahik berhasil dihapus.");
     if (data.length === 1 && page > 1) setPage((p) => p - 1);
     else fetchData();
   }
@@ -253,10 +265,16 @@ export default function Mustahik() {
 
       {/* Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-        <StatCard icon={Heart} label="Total Mustahik"    value={meta.total}                                color="red"     loading={loading} />
-        <StatCard icon={Phone} label="Terdata Kontak"   value={meta.total_kontak ?? 0}                    color="emerald" loading={loading} />
-        <StatCard icon={Users} label="Halaman"          value={`${meta.current_page} / ${meta.last_page}`} color="blue"    loading={loading} />
+        <StatCard icon={Heart} label="Total Mustahik"    value={loadError ? "—" : meta.total}                                color="red"     loading={loading} />
+        <StatCard icon={Phone} label="Terdata Kontak"   value={loadError ? "—" : (meta.total_kontak ?? 0)}                    color="emerald" loading={loading} />
+        <StatCard icon={Users} label="Halaman"          value={loadError ? "—" : `${meta.current_page} / ${meta.last_page}`} color="blue"    loading={loading} />
       </div>
+
+      {loadError && (
+        <div className="mb-4">
+          <ErrorBanner message={loadError} onRetry={fetchData} />
+        </div>
+      )}
 
       {/* Table Card */}
       <Card className="!p-0 overflow-hidden">
@@ -298,6 +316,12 @@ export default function Mustahik() {
                   <td colSpan={5} className="px-5 py-12 text-center">
                     <div className="w-7 h-7 border-2 border-gray-200 border-t-brand-500 rounded-full animate-spin mx-auto" />
                     <p className="text-gray-400 text-sm mt-3">Memuat data...</p>
+                  </td>
+                </tr>
+              ) : loadError ? (
+                <tr>
+                  <td colSpan={5} className="px-5 py-10 text-center text-gray-500 text-sm">
+                    Data mustahik tidak dapat dimuat. Klik <strong>Coba Lagi</strong> di atas.
                   </td>
                 </tr>
               ) : data.length === 0 ? (

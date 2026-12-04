@@ -9,11 +9,13 @@ import {
 import Card from "../../components/common/Card";
 import Button from "../../components/common/Button";
 import HighlightText from "../../components/common/HighlightText";
+import ErrorBanner from "../../components/common/ErrorBanner";
 import StatCard from "../../components/dashboard/StatCard";
 import { Pagination, SearchInput } from "../../components/dashboard/ui";
 import {
   getMuzakki, createMuzakki, updateMuzakki, deleteMuzakki, exportMuzakkiToExcel,
 } from "../../services/muzakkiService";
+import { useToast } from "../../contexts/ToastContext";
 
 // ── Struktur Data Fakultas & Jurusan Universitas Siliwangi ────────────────────
 export const FAKULTAS_JURUSAN_UNSIL = {
@@ -89,7 +91,7 @@ function parseUnitKerja(unitKerjaStr, kategori = "") {
   // Format tersimpan: "Fakultas ... · Jurusan ..." atau "Fakultas ... - Jurusan ..."
   for (const fak of FAKULTAS_LIST) {
     if (unitKerjaStr.startsWith(fak)) {
-      const remainder = unitKerjaStr.replace(fak, "").replace(/^[\s·\-\:]+/, "").trim();
+      const remainder = unitKerjaStr.replace(fak, "").replace(/^[\s·\-:]+/, "").trim();
       return { isDosenStaf: true, fakultas: fak, jurusan: remainder || FAKULTAS_JURUSAN_UNSIL[fak][0] };
     }
   }
@@ -414,7 +416,7 @@ function ModalForm({ initial, onClose, onSaved }) {
 
   const set = useCallback((field, val) => {
     setForm((f) => ({ ...f, [field]: val }));
-    setErrors((e) => ({ ...e, [field]: undefined }));
+    setErrors((e) => ({ ...e, [field]: undefined, _global: undefined }));
   }, []);
 
   const handleFakultasChange = useCallback((e) => {
@@ -422,6 +424,7 @@ function ModalForm({ initial, onClose, onSaved }) {
     setSelectedFakultas(fak);
     const jurusanList = FAKULTAS_JURUSAN_UNSIL[fak] || [];
     setSelectedJurusan(jurusanList[0] || "");
+    setErrors((prev) => ({ ...prev, fakultas: undefined, jurusan: undefined, _global: undefined }));
   }, []);
 
   const toggleZakat = useCallback((key) => {
@@ -429,7 +432,7 @@ function ModalForm({ initial, onClose, onSaved }) {
       ...prev,
       [key]: { ...prev[key], selected: !prev[key].selected },
     }));
-    setErrors((e) => ({ ...e, zakat: undefined }));
+    setErrors((e) => ({ ...e, zakat: undefined, _global: undefined }));
   }, []);
 
   const updateZakatField = useCallback((key, field, value) => {
@@ -442,46 +445,8 @@ function ModalForm({ initial, onClose, onSaved }) {
       }
       return { ...prev, [key]: updated };
     });
-    setErrors((e) => ({ ...e, zakat: undefined }));
+    setErrors((e) => ({ ...e, zakat: undefined, _global: undefined }));
   }, []);
-
-  function getActiveZakatList() {
-    const list = [];
-    if (zakatSelections.penghasilan.selected) {
-      list.push({
-        key: "penghasilan",
-        jenis: "Zakat Penghasilan",
-        frekuensi: zakatSelections.penghasilan.frekuensi,
-        nominal: Number(String(zakatSelections.penghasilan.nominal || 0).replace(/\D/g, "")),
-        detail: zakatSelections.penghasilan.frekuensi === "bulanan" ? "Per bulan" : "Per tahun",
-      });
-    }
-    if (zakatSelections.maal.selected) {
-      list.push({
-        key: "maal",
-        jenis: "Zakat Maal",
-        frekuensi: zakatSelections.maal.frekuensi,
-        nominal: Number(String(zakatSelections.maal.nominal || 0).replace(/\D/g, "")),
-        detail: "Zakat atas simpanan & aset kekayaan",
-      });
-    }
-    if (zakatSelections.fitrah.selected) {
-      list.push({
-        key: "fitrah",
-        jenis: "Zakat Fitrah",
-        frekuensi: "ramadan",
-        jumlah_jiwa: Number(zakatSelections.fitrah.jumlahJiwa || 1),
-        nominal_per_jiwa: Number(String(zakatSelections.fitrah.nominalPerJiwa || 45000).replace(/\D/g, "")),
-        nominal: Number(String(zakatSelections.fitrah.nominal || 0).replace(/\D/g, "")),
-        detail: `${zakatSelections.fitrah.jumlahJiwa || 1} Jiwa × Rp ${Number(String(zakatSelections.fitrah.nominalPerJiwa || 45000).replace(/\D/g, "")).toLocaleString("id-ID")}`,
-      });
-    }
-    return list;
-  }
-
-  function getTotalNominal() {
-    return getActiveZakatList().reduce((sum, item) => sum + item.nominal, 0);
-  }
 
   const activeZakatList = useMemo(() => {
     const list = [];
@@ -521,6 +486,10 @@ function ModalForm({ initial, onClose, onSaved }) {
     return activeZakatList.reduce((sum, item) => sum + item.nominal, 0);
   }, [activeZakatList]);
 
+  const currentJurusanOptions = useMemo(() => {
+    return FAKULTAS_JURUSAN_UNSIL[selectedFakultas] || [];
+  }, [selectedFakultas]);
+
   function validate() {
     const errs = {};
     if (!form.nama.trim()) errs.nama = "Nama wajib diisi.";
@@ -530,30 +499,44 @@ function ModalForm({ initial, onClose, onSaved }) {
     if (!form.nik.trim()) errs.nik = "NIK wajib diisi.";
     if (!form.jenis_kelamin) errs.jenis_kelamin = "Jenis Kelamin wajib dipilih.";
     if (!form.alamat_lengkap.trim()) errs.alamat_lengkap = "Alamat Lengkap wajib diisi.";
-    if (form.no_hp.trim() && !/^\d{10,15}$/.test(form.no_hp.trim())) errs.no_hp = "No. HP/WA tidak valid.";
+    if (form.no_hp.trim() && !/^\d{10,15}$/.test(form.no_hp.trim())) errs.no_hp = "No. HP/WA harus berupa 10–15 digit angka.";
     if (form.nik.trim() && !/^\d{16}$/.test(form.nik.trim())) errs.nik = "NIK harus 16 angka.";
     if (kategoriType === "dosen_staf") {
       if (!form.nip.trim()) errs.nip = "NIP wajib diisi.";
       if (form.nip.trim() && !/^\d{18}$/.test(form.nip.trim())) errs.nip = "NIP harus 18 angka.";
-      if (!selectedFakultas) errs.fakultas = "Fakultas wajib dipilih.";
-      if (!selectedJurusan) errs.jurusan = "Jurusan wajib dipilih.";
+      if (!selectedFakultas) errs.fakultas = "Fakultas / Unit Kerja wajib dipilih.";
+      if (currentJurusanOptions.length > 0 && !selectedJurusan) errs.jurusan = "Jurusan wajib dipilih.";
     }
-    if (activeZakatList.length === 0) errs.zakat = "Pilih minimal 1 jenis zakat.";
+    if (kategoriType === "umum" && activeZakatList.length === 0) {
+      errs.zakat = "Pilih minimal 1 jenis zakat.";
+    }
     return errs;
   }
 
   async function handleSubmit(e) {
     e.preventDefault();
     const errs = validate();
-    if (Object.keys(errs).length) { setErrors(errs); return; }
+    if (Object.keys(errs).length) {
+      setErrors({
+        ...errs,
+        _global: "Mohon periksa kembali kolom yang ditandai merah sebelum menyimpan.",
+      });
+      return;
+    }
 
     setLoading(true);
     try {
       const finalUnitKerja = kategoriType === "umum"
         ? "Masyarakat Umum"
-        : `${selectedFakultas} · ${selectedJurusan}`;
+        : selectedJurusan
+          ? `${selectedFakultas} · ${selectedJurusan}`
+          : selectedFakultas;
 
-      const jenisJoined = activeZakatList.map((z) => z.jenis).join(", ");
+      const effectiveZakatList = kategoriType === "umum" ? activeZakatList : (initial?.kesepakatan_zakat ?? []);
+      const effectiveTotalNominal = kategoriType === "umum" ? totalNominal : (initial?.nominal ?? null);
+      const jenisJoined = kategoriType === "umum"
+        ? activeZakatList.map((z) => z.jenis).join(", ")
+        : (initial?.jenis_zakat ?? null);
 
       const payload = {
         nama: form.nama,
@@ -570,12 +553,14 @@ function ModalForm({ initial, onClose, onSaved }) {
         kategori: kategoriType === "umum" ? "Muzakki Umum" : "Dosen & Staf UNSIL",
         unit_kerja: finalUnitKerja,
         jenis_zakat: jenisJoined || null,
-        frekuensi: activeZakatList.length === 1 ? activeZakatList[0].frekuensi : "multi-frekuensi",
-        nominal: totalNominal || null,
-        metode_pembayaran: metodePenyaluran || null,
-        pilihan_bank: metodePenyaluran === "transfer-bank" ? pilihanBank : null,
-        pilihan_ewallet: (metodePenyaluran === "e-wallet" || metodePenyaluran === "qris") ? pilihanEwallet : null,
-        kesepakatan_zakat: activeZakatList,
+        frekuensi: kategoriType === "umum"
+          ? (activeZakatList.length === 1 ? activeZakatList[0].frekuensi : "multi-frekuensi")
+          : (initial?.frekuensi ?? "bulanan"),
+        nominal: effectiveTotalNominal || null,
+        metode_pembayaran: kategoriType === "umum" ? (metodePenyaluran || null) : (initial?.metode_pembayaran ?? null),
+        pilihan_bank: kategoriType === "umum" && metodePenyaluran === "transfer-bank" ? pilihanBank : null,
+        pilihan_ewallet: kategoriType === "umum" && (metodePenyaluran === "e-wallet" || metodePenyaluran === "qris") ? pilihanEwallet : null,
+        kesepakatan_zakat: effectiveZakatList,
       };
 
       if (isEdit) {
@@ -583,17 +568,13 @@ function ModalForm({ initial, onClose, onSaved }) {
       } else {
         await createMuzakki(payload);
       }
-      onSaved();
+      onSaved(isEdit);
     } catch (err) {
-      setErrors({ _global: err.message });
+      setErrors({ _global: err?.message || "Gagal menyimpan data muzakki." });
     } finally {
       setLoading(false);
     }
   }
-
-  const currentJurusanOptions = useMemo(() => {
-    return FAKULTAS_JURUSAN_UNSIL[selectedFakultas] || [];
-  }, [selectedFakultas]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
@@ -711,6 +692,9 @@ function ModalForm({ initial, onClose, onSaved }) {
                       onChange={handleFakultasChange}
                       className="w-full pl-9 pr-3 py-2 rounded-lg border border-gray-200 text-xs sm:text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 bg-white"
                     >
+                      {selectedFakultas && !FAKULTAS_LIST.includes(selectedFakultas) && (
+                        <option value={selectedFakultas}>{selectedFakultas}</option>
+                      )}
                       {FAKULTAS_LIST.map((f) => (
                         <option key={f} value={f}>{f}</option>
                       ))}
@@ -719,24 +703,26 @@ function ModalForm({ initial, onClose, onSaved }) {
                   {errors.fakultas && <p className="text-xs text-red-500 mt-1">{errors.fakultas}</p>}
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">
-                    Jurusan / Program Studi
-                  </label>
-                  <div className="relative">
-                    <BookOpen size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                    <select
-                      value={selectedJurusan}
-                      onChange={(e) => setSelectedJurusan(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2 rounded-lg border border-gray-200 text-xs sm:text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 bg-white"
-                    >
-                      {currentJurusanOptions.map((j) => (
-                        <option key={j} value={j}>{j}</option>
-                      ))}
-                    </select>
+                {currentJurusanOptions.length > 0 && (
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">
+                      Jurusan / Program Studi
+                    </label>
+                    <div className="relative">
+                      <BookOpen size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                      <select
+                        value={selectedJurusan}
+                        onChange={(e) => setSelectedJurusan(e.target.value)}
+                        className="w-full pl-9 pr-3 py-2 rounded-lg border border-gray-200 text-xs sm:text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 bg-white"
+                      >
+                        {currentJurusanOptions.map((j) => (
+                          <option key={j} value={j}>{j}</option>
+                        ))}
+                      </select>
+                    </div>
+                    {errors.jurusan && <p className="text-xs text-red-500 mt-1">{errors.jurusan}</p>}
                   </div>
-                  {errors.jurusan && <p className="text-xs text-red-500 mt-1">{errors.jurusan}</p>}
-                </div>
+                )}
               </div>
             )}
 
@@ -889,10 +875,10 @@ function ModalForm({ initial, onClose, onSaved }) {
               </div>
 
               {/* RINGKASAN TOTAL */}
-              {getActiveZakatList().length > 0 && (
+              {activeZakatList.length > 0 && (
                 <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
                   <p className="text-xs font-bold text-emerald-900 mb-2">Ringkasan Komitmen Zakat:</p>
-                  {getActiveZakatList().map((item) => (
+                  {activeZakatList.map((item) => (
                     <div key={item.key} className="flex items-center justify-between py-1 text-xs">
                       <span className="text-gray-700">{item.jenis} ({item.detail})</span>
                       <span className="font-bold text-[#08734f]">Rp {item.nominal.toLocaleString("id-ID")}</span>
@@ -900,7 +886,7 @@ function ModalForm({ initial, onClose, onSaved }) {
                   ))}
                   <div className="flex items-center justify-between pt-2 mt-2 border-t border-emerald-200/60 text-xs font-bold text-slate-900">
                     <span>Total Komitmen Zakat:</span>
-                    <span className="text-[#08734f]">Rp {getTotalNominal().toLocaleString("id-ID")}</span>
+                    <span className="text-[#08734f]">Rp {totalNominal.toLocaleString("id-ID")}</span>
                   </div>
                 </div>
               )}
@@ -916,10 +902,10 @@ function ModalForm({ initial, onClose, onSaved }) {
 
               <div className="grid grid-cols-3 gap-2">
               {[
-                { id: "transfer-bank", label: "Transfer Bank", icon: Landmark },
-                { id: "e-wallet", label: "E-Wallet", icon: WalletCards },
-                { id: "qris", label: "QRIS", icon: WalletCards },
-              ].map(({ id, label, icon: Icon }) => (
+                { id: "transfer-bank", label: "Transfer Bank" },
+                { id: "e-wallet", label: "E-Wallet" },
+                { id: "qris", label: "QRIS" },
+              ].map(({ id, label }) => (
                 <button
                   key={id}
                   type="button"
@@ -1025,10 +1011,10 @@ function ModalHapus({ muzakki, onClose, onDeleted }) {
     setLoading(true);
     setErrorMsg("");
     try {
-      await deleteMuzakki(muzakki.id);
-      onDeleted();
+      const res = await deleteMuzakki(muzakki.id);
+      onDeleted(res);
     } catch (err) {
-      setErrorMsg(err.message || "Gagal menghapus muzakki.");
+      setErrorMsg(err?.message || "Gagal menghapus muzakki.");
     } finally {
       setLoading(false);
     }
@@ -1066,9 +1052,11 @@ function ModalHapus({ muzakki, onClose, onDeleted }) {
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export default function MuzakkiMustahik() {
+  const toast = useToast();
   const [data, setData]             = useState([]);
   const [meta, setMeta]             = useState({ total: 0, total_dosen_staf: 0, total_umum: 0, current_page: 1, last_page: 1 });
   const [loading, setLoading]       = useState(true);
+  const [loadError, setLoadError]   = useState("");
   const [search, setSearch]         = useState("");
   const [kategoriFilter, setKategoriFilter] = useState("");
   const [page, setPage]             = useState(1);
@@ -1079,12 +1067,14 @@ export default function MuzakkiMustahik() {
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setLoadError("");
     try {
       const res = await getMuzakki({ search, kategori: kategoriFilter, page, perPage: 10 });
       setData(res.data || []);
       setMeta(res.meta || { total: 0, total_dosen_staf: 0, total_umum: 0, current_page: 1, last_page: 1 });
     } catch (err) {
-      console.error(err);
+      setData([]);
+      setLoadError(err?.message || "Gagal memuat data muzakki.");
     } finally {
       setLoading(false);
     }
@@ -1095,13 +1085,19 @@ export default function MuzakkiMustahik() {
     return () => clearTimeout(t);
   }, [fetchData, search]);
 
-  function handleSaved() {
+  function handleSaved(wasEdit) {
     setModalForm(null);
+    toast.success(
+      wasEdit
+        ? "Data muzakki berhasil diperbarui."
+        : "Data muzakki baru berhasil ditambahkan."
+    );
     fetchData();
   }
 
-  function handleDeleted() {
+  function handleDeleted(res) {
     setModalHapus(null);
+    toast.success(res?.message || "Data muzakki berhasil dihapus.");
     if (data.length === 1 && page > 1) setPage((p) => p - 1);
     else fetchData();
   }
@@ -1110,8 +1106,9 @@ export default function MuzakkiMustahik() {
     setExportLoading(true);
     try {
       await exportMuzakkiToExcel({ search, kategori: kategoriFilter });
+      toast.success("Data muzakki berhasil diekspor ke Excel.");
     } catch (err) {
-      alert(err.message || "Gagal mengekspor data muzakki.");
+      toast.error(err?.message || "Gagal mengekspor data muzakki.");
     } finally {
       setExportLoading(false);
     }
@@ -1136,10 +1133,16 @@ export default function MuzakkiMustahik() {
 
       {/* Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-        <StatCard icon={Users}         label="Total Muzakki"    value={meta.total}            color="brand"   loading={loading} />
-        <StatCard icon={GraduationCap} label="Dosen & Staf"     value={meta.total_dosen_staf} color="emerald" loading={loading} />
-        <StatCard icon={Globe}         label="Masyarakat Umum"  value={meta.total_umum}       color="blue"    loading={loading} />
+        <StatCard icon={Users}         label="Total Muzakki"    value={loadError ? "—" : meta.total}            color="brand"   loading={loading} />
+        <StatCard icon={GraduationCap} label="Dosen & Staf"     value={loadError ? "—" : meta.total_dosen_staf} color="emerald" loading={loading} />
+        <StatCard icon={Globe}         label="Masyarakat Umum"  value={loadError ? "—" : meta.total_umum}       color="blue"    loading={loading} />
       </div>
+
+      {loadError && (
+        <div className="mb-4">
+          <ErrorBanner message={loadError} onRetry={fetchData} />
+        </div>
+      )}
 
       {/* Table Card */}
       <Card className="!p-0 overflow-hidden">
@@ -1189,6 +1192,12 @@ export default function MuzakkiMustahik() {
                   <td colSpan={5} className="px-5 py-12 text-center">
                     <div className="w-7 h-7 border-2 border-gray-200 border-t-brand-500 rounded-full animate-spin mx-auto" />
                     <p className="text-gray-400 text-sm mt-3">Memuat data...</p>
+                  </td>
+                </tr>
+              ) : loadError ? (
+                <tr>
+                  <td colSpan={5} className="px-5 py-10 text-center text-gray-500 text-sm">
+                    Data muzakki tidak dapat dimuat. Klik <strong>Coba Lagi</strong> di atas.
                   </td>
                 </tr>
               ) : data.length === 0 ? (

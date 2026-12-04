@@ -1,25 +1,51 @@
-import { Download, Share2, WalletCards } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Printer, Share2, WalletCards } from "lucide-react";
+import { getMuzakkiProfile } from "../../services/muzakkiPortalService";
+import { getStoredJson } from "../../utils/storage";
+import { useToast } from "../../contexts/ToastContext";
+import ErrorBanner from "../../components/common/ErrorBanner";
 
 export default function KartuMuzakki() {
-  const user = JSON.parse(
-    localStorage.getItem("muzakki_user") || "{}"
-  );
+  const toast = useToast();
+  const [user, setUser] = useState(() => getStoredJson("muzakki_user", {}));
+  const [loadError, setLoadError] = useState("");
+
+  const syncProfile = async () => {
+    setLoadError("");
+    try {
+      const res = await getMuzakkiProfile();
+      if (res?.mappedUser) {
+        setUser(res.mappedUser);
+      }
+    } catch (err) {
+      if (!user?.name && !user?.nama) {
+        setLoadError(err?.message || "Gagal memuat data kartu muzakki.");
+      }
+    }
+  };
+
+  useEffect(() => {
+    syncProfile();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const nama =
-    user.name ||
-    user.nama ||
+    user?.name ||
+    user?.nama ||
     "Nama Muzakki";
 
   const pekerjaan =
-    user.pekerjaan ||
-    user.kategori ||
+    user?.pekerjaan ||
+    user?.kategori ||
     "Muzakki";
 
   const tahun =
-    user.tahun ||
-    new Date().getFullYear();
+    user?.tahun ||
+    (user?.created_at
+      ? new Date(user.created_at).getFullYear()
+      : new Date().getFullYear());
 
-  const handleDownload = () => {
+  const handlePrint = () => {
     window.print();
   };
 
@@ -27,15 +53,26 @@ export default function KartuMuzakki() {
     const shareText = `Kartu Muzakki UPZ UNSIL - ${nama} (${pekerjaan}, Tahun ${tahun})`;
     if (navigator.share) {
       try {
-        await navigator.share({ title: "Kartu Muzakki UPZ UNSIL", text: shareText });
+        await navigator.share({
+          title: "Kartu Muzakki UPZ UNSIL",
+          text: shareText,
+        });
+        toast.success("Informasi kartu berhasil dibagikan.");
         return;
-      } catch {
-        // user cancelled
+      } catch (err) {
+        if (err?.name === "AbortError") return;
       }
     }
-    if (navigator.clipboard) {
-      await navigator.clipboard.writeText(shareText).catch(() => {});
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(shareText);
+        toast.success("Informasi kartu berhasil disalin ke clipboard.");
+        return;
+      } catch {
+        // fallback error below
+      }
     }
+    toast.error("Perangkat tidak mendukung fitur bagikan atau salin otomatis.");
   };
 
   return (
@@ -62,6 +99,12 @@ export default function KartuMuzakki() {
           Kartu identitas Muzakki UPZ Universitas Siliwangi.
         </p>
       </div>
+
+      {loadError && (
+        <div className="mx-auto mb-4 w-full max-w-3xl">
+          <ErrorBanner message={loadError} onRetry={syncProfile} />
+        </div>
+      )}
 
 
       {/* =====================================================
@@ -389,10 +432,10 @@ export default function KartuMuzakki() {
         =================================================== */}
         <div className="mt-3 grid grid-cols-2 gap-2.5 sm:mt-4 sm:gap-3">
 
-          {/* DOWNLOAD */}
+          {/* PRINT / PDF */}
           <button
             type="button"
-            onClick={handleDownload}
+            onClick={handlePrint}
             className="
               flex
               items-center
@@ -415,13 +458,13 @@ export default function KartuMuzakki() {
             "
           >
 
-            <Download
+            <Printer
               size={15}
               className="sm:h-[17px] sm:w-[17px]"
             />
 
             <span>
-              Download Kartu
+              Cetak / Simpan PDF
             </span>
 
           </button>

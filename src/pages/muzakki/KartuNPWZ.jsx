@@ -1,14 +1,41 @@
-import { Download, Share2, CreditCard } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Printer, Share2, CreditCard } from "lucide-react";
+import {
+  formatMuzakkiNpwz,
+  getMuzakkiProfile,
+} from "../../services/muzakkiPortalService";
+import { getStoredJson } from "../../utils/storage";
+import { useToast } from "../../contexts/ToastContext";
+import ErrorBanner from "../../components/common/ErrorBanner";
 
 export default function KartuNPWZ() {
-  const user = JSON.parse(
-    localStorage.getItem("muzakki_user") || "{}"
-  );
+  const toast = useToast();
+  const [user, setUser] = useState(() => getStoredJson("muzakki_user", {}));
+  const [loadError, setLoadError] = useState("");
 
-  const nama = user.name || "Nama Muzakki";
-  const npwz = user.npwz || "BELUM TERDAFTAR";
+  const syncProfile = async () => {
+    setLoadError("");
+    try {
+      const res = await getMuzakkiProfile();
+      if (res?.mappedUser) {
+        setUser(res.mappedUser);
+      }
+    } catch (err) {
+      if (!formatMuzakkiNpwz(null, user)) {
+        setLoadError(err?.message || "Gagal memuat data NPWZ Anda.");
+      }
+    }
+  };
 
-  const handleDownload = () => {
+  useEffect(() => {
+    syncProfile();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const nama = user?.name || user?.nama || "Nama Muzakki";
+  const npwz = formatMuzakkiNpwz(null, user) || "BELUM TERDAFTAR";
+
+  const handlePrint = () => {
     window.print();
   };
 
@@ -16,15 +43,26 @@ export default function KartuNPWZ() {
     const shareText = `Kartu NPWZ UPZ UNSIL - ${nama} (${npwz})`;
     if (navigator.share) {
       try {
-        await navigator.share({ title: "Kartu NPWZ UPZ UNSIL", text: shareText });
+        await navigator.share({
+          title: "Kartu NPWZ UPZ UNSIL",
+          text: shareText,
+        });
+        toast.success("Informasi NPWZ berhasil dibagikan.");
         return;
-      } catch {
-        // user cancelled
+      } catch (err) {
+        if (err?.name === "AbortError") return;
       }
     }
-    if (navigator.clipboard) {
-      await navigator.clipboard.writeText(shareText).catch(() => {});
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(shareText);
+        toast.success("Informasi NPWZ berhasil disalin ke clipboard.");
+        return;
+      } catch {
+        // fallback error below
+      }
     }
+    toast.error("Perangkat tidak mendukung fitur bagikan atau salin otomatis.");
   };
 
   return (
@@ -48,6 +86,12 @@ export default function KartuNPWZ() {
           Kartu identitas Nomor Pokok Wajib Zakat Anda.
         </p>
       </div>
+
+      {loadError && (
+        <div className="mx-auto mb-4 w-full max-w-3xl">
+          <ErrorBanner message={loadError} onRetry={syncProfile} />
+        </div>
+      )}
 
 
       {/* =====================================================
@@ -283,7 +327,7 @@ export default function KartuNPWZ() {
 
           <button
             type="button"
-            onClick={handleDownload}
+            onClick={handlePrint}
             className="
               flex
               items-center
@@ -305,12 +349,12 @@ export default function KartuNPWZ() {
               transition
             "
           >
-            <Download
+            <Printer
               size={15}
               className="sm:w-[17px] sm:h-[17px]"
             />
 
-            <span>Download Kartu</span>
+            <span>Cetak / Simpan PDF</span>
           </button>
 
 

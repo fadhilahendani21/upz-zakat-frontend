@@ -1,43 +1,7 @@
-/**
- * tagihanService.js
- * Layanan API untuk fitur Manajemen Tagihan & Kepatuhan Zakat Muzakki.
- */
-
-const API_URL = import.meta.env.VITE_API_URL;
-
-function authHeaders() {
-  const token = localStorage.getItem("token");
-  return {
-    "Content-Type": "application/json",
-    Accept: "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
-}
-
-function handle401(res) {
-  if (res.status === 401) {
-    localStorage.removeItem("token");
-    window.location.href = "/masuk";
-    throw new Error("Sesi habis.");
-  }
-}
-
-async function handleResponse(res) {
-  handle401(res);
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const msg =
-      json.message ??
-      Object.values(json.errors ?? {}).flat().join(", ") ??
-      "Terjadi kesalahan saat memproses data tagihan.";
-    throw new Error(msg);
-  }
-  return json;
-}
+import { apiRequest } from "./apiClient";
 
 /**
  * GET /api/tagihan (PROTECTED)
- * Mengambil data tagihan, status pelunasan, dan metrik kepatuhan muzakki.
  */
 export async function getTagihan({
   bulan = new Date().getMonth() + 1,
@@ -58,21 +22,20 @@ export async function getTagihan({
   });
   if (search) params.set("search", search);
 
-  const res = await fetch(`${API_URL}/tagihan?${params}`, {
-    headers: authHeaders(),
+  return apiRequest(`/tagihan?${params}`, {
+    auth: "staff",
+    fallbackError: "Gagal memuat data tagihan dan kepatuhan muzakki.",
   });
-  return handleResponse(res);
 }
 
 /**
  * POST /api/tagihan/catat-bayar (PROTECTED)
- * Mencatat pembayaran langsung oleh Admin.
  */
 export async function catatPembayaranTagihan(payload) {
-  const res = await fetch(`${API_URL}/tagihan/catat-bayar`, {
+  return apiRequest("/tagihan/catat-bayar", {
     method: "POST",
-    headers: authHeaders(),
-    body: JSON.stringify(payload),
+    body: payload,
+    auth: "staff",
+    fallbackError: "Gagal mencatat pembayaran tagihan zakat.",
   });
-  return handleResponse(res);
 }

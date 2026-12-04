@@ -1,12 +1,11 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import Sidebar from "../components/dashboard/Sidebar";
 import Topbar from "../components/dashboard/Topbar";
 import MosqueIllustration from "../components/dashboard/MosqueIllustration";
 import { useSettings } from "../services/settingService";
 import { UserProvider } from "../contexts/UserContext";
-import { DashboardProvider, useDashboard } from "../contexts/DashboardContext";
-import { getAllDashboardData } from "../services/dashboardService";
+import { DashboardProvider } from "../contexts/DashboardContext";
 
 const APP_VERSION = "1.0.0";
 
@@ -126,22 +125,6 @@ function DashboardLayoutContent() {
   const location = useLocation();
   const settings = useSettings();
   const orgName = settings?.profil?.namaLembaga || "UPZ Zakat Universitas Siliwangi";
-  const { setDashboardData, setLoading } = useDashboard();
-
-  useEffect(() => {
-    const tahun = new Date().getFullYear();
-    setLoading(true);
-    getAllDashboardData(tahun)
-      .then((data) => {
-        setDashboardData(data);
-      })
-      .catch(() => {
-        // Error handling tetap dilakukan di komponen anak
-      })
-      .finally(() => {
-        setLoading(false);
-      });
-  }, [setDashboardData, setLoading]);
 
   const { title: topbarTitle, subtitle: topbarSubtitle } = getPageInfo(location.pathname, settings);
 

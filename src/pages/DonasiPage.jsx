@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import {
   Heart,
@@ -7,6 +7,7 @@ import {
   Smartphone,
   CheckCircle2,
   Copy,
+  Check,
   User,
   Mail,
   Phone,
@@ -18,6 +19,7 @@ import {
 
 import Card from "../components/common/Card";
 import Button from "../components/common/Button";
+import ErrorBanner from "../components/common/ErrorBanner";
 
 import {
   nominalCepat,
@@ -25,10 +27,13 @@ import {
 } from "../data/dummyDonasi";
 
 import { formatRupiah } from "../utils/formatRupiah";
+import { formatWhatsAppPhone } from "../utils/storage";
 import { submitDonasi } from "../services/donasiService";
 import { getPublicPrograms } from "../services/programService";
 import { lookupPublicMuzakki } from "../services/muzakkiService";
+import { getFriendlyErrorMessage } from "../services/apiClient";
 import { useSettings } from "../services/settingService";
+import { useToast } from "../contexts/ToastContext";
 
 const METODE_ICON = {
   "transfer-bank": Landmark,
@@ -63,16 +68,18 @@ const JENIS_DONASI = [
 export default function DonasiPage() {
   const location = useLocation();
   const settings = useSettings();
+  const toast = useToast();
+  const errorRef = useRef(null);
 
   const searchParams = new URLSearchParams(location.search);
   const initialProgramId = location.state?.programId || searchParams.get("program") || "";
 
-  // ======================================================
-  // STATE
-  // ======================================================
-
   const [programsList, setProgramsList] = useState([]);
-  const [programId, setProgramId] = useState(initialProgramId);
+  const [loadingPrograms, setLoadingPrograms] = useState(true);
+  const [programsError, setProgramsError] = useState("");
+  const [programId, setProgramId] = useState(String(initialProgramId));
+  const [copiedRek, setCopiedRek] = useState(false);
+  const [qrisImgBroken, setQrisImgBroken] = useState(false);
 
   const [jenisId, setJenisId] = useState(
     initialProgramId ? "program" : (location.state?.jenisId || "infak")
@@ -119,32 +126,49 @@ export default function DonasiPage() {
   const [noHpCari, setNoHpCari] = useState("");
   const [cariMuzakkiError, setCariMuzakkiError] = useState("");
 
-  useEffect(() => {
-    async function loadPrograms() {
-      try {
-        const res = await getPublicPrograms();
-        if (res?.data && res.data.length > 0) {
-          setProgramsList(res.data);
-          // Jika sudah mode program tapi belum ada program terpilih, pilih yang pertama
-          if (initialProgramId) {
-            setProgramId(String(initialProgramId));
-          }
+  const loadPrograms = useCallback(async () => {
+    setLoadingPrograms(true);
+    setProgramsError("");
+    try {
+      const res = await getPublicPrograms();
+      const rows = Array.isArray(res?.data) ? res.data : [];
+      setProgramsList(rows);
+      if (initialProgramId) {
+        const matched = rows.find(
+          (p) =>
+            String(p.id) === String(initialProgramId) ||
+            String(p.slug) === String(initialProgramId)
+        );
+        if (matched) {
+          setProgramId(String(matched.id));
         }
-      } catch (err) {
-        console.error("Gagal memuat program:", err);
       }
+    } catch (err) {
+      setProgramsList([]);
+      setProgramsError(
+        getFriendlyErrorMessage(err, "Gagal memuat daftar program penyaluran.")
+      );
+    } finally {
+      setLoadingPrograms(false);
     }
+  }, [initialProgramId]);
+
+  useEffect(() => {
     loadPrograms();
-  }, []);
+  }, [loadPrograms]);
 
   // Update programId if route/state changes
   useEffect(() => {
-    const qProg = searchParams.get("program") || location.state?.programId;
+    const sp = new URLSearchParams(location.search);
+    const qProg = sp.get("program") || location.state?.programId;
     if (qProg) {
       setJenisId("program");
-      setProgramId(String(qProg));
+      const matched = programsList.find(
+        (p) => String(p.id) === String(qProg) || String(p.slug) === String(qProg)
+      );
+      setProgramId(String(matched ? matched.id : qProg));
     }
-  }, [location.search, location.state]);
+  }, [location.search, location.state, programsList]);
 
   // ======================================================
   // JENIS & PROGRAM DONASI TERPILIH
@@ -155,7 +179,7 @@ export default function DonasiPage() {
   );
 
   const programTerpilih = programsList.find(
-    (p) => String(p.id) === String(programId)
+    (p) => String(p.id) === String(programId) || String(p.slug) === String(programId)
   );
 
   // ======================================================
@@ -164,6 +188,7 @@ export default function DonasiPage() {
 
   function handlePilihJenis(id) {
     setJenisId(id);
+    setErrorMsg("");
     if (id === "program") {
       if (!programId && programsList.length > 0) {
         setProgramId(String(programsList[0].id));
@@ -173,35 +198,26 @@ export default function DonasiPage() {
     }
   }
 
-  // ======================================================
-  // NOMINAL CEPAT
-  // ======================================================
-
   function handlePilihNominal(value) {
     setNominal(value);
     setNominalCustom("");
+    setErrorMsg("");
   }
 
   function handleNominalCustomChange(e) {
-      // Get only digits from input
-      const raw = e.target.value.replace(/[^0-9]/g, "");
-
-      // Format with Indonesian thousand separator for display
-      const formatted = raw ? Number(raw).toLocaleString("id-ID") : "";
-
-      setNominalCustom(formatted);
-      setNominal(raw ? Number(raw) : 0);
-    }
-
-  // ======================================================
-  // DATA DIRI
-  // ======================================================
+    const raw = e.target.value.replace(/[^0-9]/g, "");
+    const formatted = raw ? Number(raw).toLocaleString("id-ID") : "";
+    setNominalCustom(formatted);
+    setNominal(raw ? Number(raw) : 0);
+    setErrorMsg("");
+  }
 
   function handleDataChange(e) {
     setData((prev) => ({
       ...prev,
       [e.target.name]: e.target.value,
     }));
+    setErrorMsg("");
   }
 
   // ======================================================
@@ -314,23 +330,52 @@ export default function DonasiPage() {
   // SUBMIT HANDLER
   // ======================================================
 
+  function showFormError(msg) {
+    setErrorMsg(msg);
+    setTimeout(() => {
+      errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 50);
+  }
+
+  async function handleCopyRekening() {
+    const rekNo = settings?.profil?.rekeningUtamaNo || "7123456789";
+    try {
+      await navigator.clipboard.writeText(rekNo);
+      setCopiedRek(true);
+      toast.success("Nomor rekening berhasil disalin.");
+      setTimeout(() => setCopiedRek(false), 2000);
+    } catch {
+      toast.error("Gagal menyalin nomor rekening. Silakan salin secara manual.");
+    }
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
+    setErrorMsg("");
 
-    // Scroll ke atas saat submit
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (!anonim && !data.nama.trim()) {
+      showFormError(
+        modeDataDiri === "cari"
+          ? "Silakan cari data muzakki terdaftar Anda terlebih dahulu, atau pilih 'Isi Manual' untuk mengisi nama donatur."
+          : "Nama lengkap donatur wajib diisi (atau centang opsi donasi anonim)."
+      );
+      return;
+    }
 
-    if (!nominal || nominal < 10000) return;
+    if (!nominal || nominal < 10000) {
+      showFormError("Nominal donasi minimal Rp10.000.");
+      return;
+    }
 
     if (!metodeId) {
-      setErrorMsg("Silakan pilih metode pembayaran.");
+      showFormError("Silakan pilih metode pembayaran.");
       return;
     }
 
     const isProgram = jenisId === "program";
 
-    if (isProgram && !programId) {
-      setErrorMsg("Silakan pilih program penyaluran yang ingin didukung.");
+    if (isProgram && (!programId || !programTerpilih)) {
+      showFormError("Silakan pilih program penyaluran yang ingin didukung.");
       return;
     }
 
@@ -339,19 +384,21 @@ export default function DonasiPage() {
 
     try {
       const payload = {
-        kategori: isProgram ? (programTerpilih?.nama || "Donasi Program") : jenisTerpilih?.nama,
+        kategori: isProgram
+          ? programTerpilih?.nama || "Donasi Program"
+          : jenisTerpilih?.nama,
         nominal,
         metode: metodeId,
         anonim,
-        program_id: isProgram && programId ? Number(programId) : null,
+        program_id:
+          isProgram && programTerpilih ? Number(programTerpilih.id) : null,
         muzakki_id: selectedMuzakki ? selectedMuzakki.id : null,
-
         ...(anonim
           ? {}
           : {
-              nama_donatur: data.nama,
-              email: data.email,
-              telepon: data.telepon,
+              nama_donatur: data.nama.trim(),
+              email: data.email.trim(),
+              telepon: data.telepon.trim(),
             }),
       };
 
@@ -359,12 +406,14 @@ export default function DonasiPage() {
 
       setHasil(res);
       setStatus("success");
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
-      setErrorMsg(
-        err.message ||
+      showFormError(
+        getFriendlyErrorMessage(
+          err,
           "Terjadi kesalahan saat memproses donasi. Silakan coba lagi."
+        )
       );
-
       setStatus("idle");
     }
   }
@@ -476,24 +525,43 @@ export default function DonasiPage() {
 
                 <button
                   type="button"
-                  onClick={() =>
-                    navigator.clipboard?.writeText(
-                      settings?.profil?.rekeningUtamaNo ||
-                        "7123456789"
-                    )
-                  }
-                  className="p-2 text-brand-600 hover:text-brand-700"
+                  onClick={handleCopyRekening}
+                  className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-brand-600 hover:bg-brand-50 transition cursor-pointer"
                   title="Salin nomor rekening"
                 >
-                  <Copy size={18} />
+                  {copiedRek ? <Check size={16} className="text-emerald-600" /> : <Copy size={16} />}
+                  <span>{copiedRek ? "Tersalin" : "Salin"}</span>
                 </button>
 
               </div>
             )}
 
-            {/* =================================================
-                DETAIL QRIS
-            ================================================== */}
+            {/* DETAIL E-WALLET */}
+            {metodeId === "e-wallet" && (
+              <div className="mt-4 border-t border-gray-100 pt-4 space-y-2">
+                <p className="text-xs font-semibold text-gray-800">
+                  Instruksi Pembayaran E-Wallet
+                </p>
+                <p className="text-xs text-gray-600 leading-relaxed">
+                  Transfer melalui aplikasi E-Wallet (GoPay / OVO / DANA / ShopeePay) ke rekening resmi berikut, lalu konfirmasi melalui tombol WhatsApp di bawah dengan menyertakan kode transaksi Anda:
+                </p>
+                <div className="flex items-center justify-between gap-3 rounded-xl bg-gray-50 border border-gray-200 px-3.5 py-2.5">
+                  <p className="font-mono text-xs font-semibold text-gray-900">
+                    {settings?.profil?.rekeningUtama || "BSI 7123456789 a.n UPZ Unsil"}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleCopyRekening}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:text-brand-700 cursor-pointer shrink-0"
+                  >
+                    {copiedRek ? <Check size={14} /> : <Copy size={14} />}
+                    {copiedRek ? "Tersalin" : "Salin"}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* DETAIL QRIS */}
             {metodeId === "qris" && (
               <div className="mt-5 border-t border-gray-100 pt-5 text-center">
 
@@ -501,27 +569,32 @@ export default function DonasiPage() {
                   Pembayaran QRIS
                 </p>
 
-                <p className="mt-1 text-xs leading-5 text-gray-500">
-                  Scan QR berikut menggunakan aplikasi pembayaran
-                  yang mendukung QRIS.
-                </p>
-
-                <div className="mt-4 flex justify-center">
-
-                  <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
-
-                    <img
-                      src="/dummy-qris.png"
-                      alt="QRIS"
-                      className="h-56 w-56 object-contain"
-                    />
-
+                {!qrisImgBroken ? (
+                  <>
+                    <p className="mt-1 text-xs leading-5 text-gray-500">
+                      Scan QR berikut menggunakan aplikasi pembayaran yang mendukung QRIS.
+                    </p>
+                    <div className="mt-4 flex justify-center">
+                      <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+                        <img
+                          src="/dummy-qris.png"
+                          alt="QRIS UPZ Unsil"
+                          onError={() => setQrisImgBroken(true)}
+                          className="h-56 w-56 object-contain"
+                        />
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-left text-xs text-amber-800">
+                    Kode QRIS belum tersedia di sistem saat ini. Anda dapat menyelesaikan donasi melalui transfer ke rekening{" "}
+                    <strong>{settings?.profil?.rekeningUtama || "BSI 7123456789 a.n UPZ Unsil"}</strong>{" "}
+                    atau meminta QRIS resmi melalui tombol WhatsApp di bawah.
                   </div>
-
-                </div>
+                )}
 
                 <p className="mt-3 text-xs text-gray-500">
-                  Silakan selesaikan pembayaran sesuai nominal donasi.
+                  Silakan selesaikan pembayaran sesuai nominal donasi dan kirim konfirmasi melalui WhatsApp.
                 </p>
 
               </div>
@@ -530,12 +603,9 @@ export default function DonasiPage() {
           </Card>
 
           {/* WHATSAPP */}
-          {settings?.profil?.whatsapp && (
+          {formatWhatsAppPhone(settings?.profil?.whatsapp) && (
             <a
-              href={`https://wa.me/${settings.profil.whatsapp.replace(
-                /[^0-9]/g,
-                ""
-              )}?text=${encodeURIComponent(
+              href={`https://wa.me/${formatWhatsAppPhone(settings.profil.whatsapp)}?text=${encodeURIComponent(
                 `Assalamu'alaikum, saya ingin konfirmasi donasi sebesar ${formatRupiah(
                   nominal
                 )} untuk ${
@@ -966,9 +1036,23 @@ export default function DonasiPage() {
               </div>
             </div>
 
-            {programsList.length === 0 ? (
-              <div className="py-8 text-center text-sm text-gray-400">
+            {loadingPrograms ? (
+              <div className="py-8 text-center text-sm text-gray-500">
+                <div className="w-6 h-6 border-2 border-brand-200 border-t-brand-600 rounded-full animate-spin mx-auto mb-2" />
                 Memuat daftar program...
+              </div>
+            ) : programsError ? (
+              <div className="mt-4">
+                <ErrorBanner
+                  title="Daftar Program Tidak Dapat Dimuat"
+                  message={programsError}
+                  onRetry={loadPrograms}
+                  retrying={loadingPrograms}
+                />
+              </div>
+            ) : programsList.length === 0 ? (
+              <div className="py-8 text-center text-xs sm:text-sm text-gray-500">
+                Belum ada program penyaluran aktif saat ini. Anda tetap dapat berdonasi melalui Infak atau Sedekah.
               </div>
             ) : (
               <div className="grid sm:grid-cols-2 lg:grid-cols-2 gap-3.5 mt-4">
@@ -1175,8 +1259,13 @@ export default function DonasiPage() {
         <Card>
 
           {errorMsg && (
-            <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
-              {errorMsg}
+            <div
+              ref={errorRef}
+              role="alert"
+              className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs sm:text-sm text-red-700"
+            >
+              <AlertCircle size={16} className="shrink-0 mt-0.5 text-red-600" />
+              <span>{errorMsg}</span>
             </div>
           )}
 
@@ -1257,17 +1346,22 @@ export default function DonasiPage() {
 
             {/* QR IMAGE */}
             <div className="mt-6 flex justify-center">
-
-              <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
-
-                <img
-                  src="/dummy-qris.png"
-                  alt="QRIS"
-                  className="h-64 w-64 object-contain"
-                />
-
-              </div>
-
+              {!qrisImgBroken ? (
+                <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+                  <img
+                    src="/dummy-qris.png"
+                    alt="QRIS UPZ Unsil"
+                    onError={() => setQrisImgBroken(true)}
+                    className="h-64 w-64 object-contain"
+                  />
+                </div>
+              ) : (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-left text-xs text-amber-800">
+                  Gambar QRIS belum tersedia saat ini. Silakan pilih metode Transfer Bank ke rekening{" "}
+                  <strong>{settings?.profil?.rekeningUtama || "BSI 7123456789 a.n UPZ Unsil"}</strong>{" "}
+                  atau hubungi admin UPZ setelah menekan Lanjutkan Pembayaran.
+                </div>
+              )}
             </div>
 
             {/* INFO NOMINAL */}

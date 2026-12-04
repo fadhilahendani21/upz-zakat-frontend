@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import {
   UserRound,
@@ -14,7 +14,6 @@ import {
   WalletCards,
   Landmark,
   Sprout,
-  Check,
   ChevronDown,
   GraduationCap,
   AlertCircle,
@@ -22,7 +21,6 @@ import {
   Search,
 } from "lucide-react";
 
-import { DOSEN_STAF_UNSIL } from "../data/dummyDosenStaf";
 import { FAKULTAS_JURUSAN_UNSIL } from "./dashboard/MuzakkiMustahik";
 import {
   hitungZakatPenghasilan,
@@ -31,13 +29,21 @@ import {
   getZakatConfig,
 } from "../services/zakatService";
 import { registerPublicMuzakki, lookupPublicPegawai } from "../services/muzakkiService";
+import { getFriendlyErrorMessage } from "../services/apiClient";
 
 const FAKULTAS_LIST = Object.keys(FAKULTAS_JURUSAN_UNSIL);
 
+const INCOME_COMPONENTS = [
+  { id: "gajiPokok", label: "Gaji Pokok" },
+  { id: "tunjanganFungsional", label: "Tunjangan Fungsional" },
+  { id: "tunjanganProfesi", label: "Tunjangan Profesi" },
+  { id: "tunjanganJabatanStruktural", label: "Tunjangan Jabatan Struktural" },
+  { id: "tunjanganDosenTugasTambahan", label: "Tunjangan Dosen Tugas Tambahan" },
+  { id: "tunjanganKinerja", label: "Tunjangan Kinerja (Tukin)" },
+];
+
 export default function DaftarMuzakkiUnsilPage() {
-  // =========================================================
-  // STATE PENCARIAN DATA PEGAWAI (NIP + TANGGAL LAHIR)
-  // =========================================================
+  const formErrorRef = useRef(null);
 
   const [pegawaiTerpilih, setPegawaiTerpilih] = useState(null);
   const [nipSearch, setNipSearch] = useState("");
@@ -48,8 +54,8 @@ export default function DaftarMuzakkiUnsilPage() {
     nama: "",
     nip: "",
     nik: "",
-    unit: "",
-    jurusan: "",
+    unit: FAKULTAS_LIST[0] || "",
+    jurusan: FAKULTAS_JURUSAN_UNSIL[FAKULTAS_LIST[0]]?.[0] || "",
     jabatan: "",
     email: "",
     noHp: "",
@@ -60,9 +66,10 @@ export default function DaftarMuzakkiUnsilPage() {
     alamatLengkap: "",
   });
 
-  // State untuk dropdown Fakultas dan Jurusan
   const [selectedFakultas, setSelectedFakultas] = useState(FAKULTAS_LIST[0]);
-  const [selectedJurusan, setSelectedJurusan] = useState(FAKULTAS_JURUSAN_UNSIL[FAKULTAS_LIST[0]][0]);
+  const [selectedJurusan, setSelectedJurusan] = useState(
+    FAKULTAS_JURUSAN_UNSIL[FAKULTAS_LIST[0]][0]
+  );
 
   // Handler untuk perubahan fakultas
   const handleFakultasChange = (e) => {
@@ -108,25 +115,12 @@ export default function DaftarMuzakkiUnsilPage() {
     setIsSearching(true);
 
     try {
-      let found = null;
       const res = await lookupPublicPegawai({
         nip: cleanNip,
         tanggalLahir: cleanDate,
       });
 
-      if (res?.isDemo) {
-        // Fallback offline demo mode saat VITE_API_URL belum diatur
-        const normInputDate = cleanDate.replace(/\D/g, "");
-        found = DOSEN_STAF_UNSIL.find((p) => {
-          const pNip = (p.nip || "").replace(/\D/g, "");
-          const pTgl = (p.tanggalLahir || "").replace(/\D/g, "");
-          const matchNip = pNip === cleanNip;
-          const matchTgl = pTgl === normInputDate || pNip.slice(0, 8) === normInputDate;
-          return matchNip && matchTgl;
-        }) || null;
-      } else if (res?.found && res.data) {
-        found = res.data;
-      } else {
+      if (!res?.found || !res.data) {
         setSearchError(
           res?.message ||
             "Kombinasi NIP dan Tanggal Lahir tidak ditemukan dalam sistem kepegawaian UNSIL. Pastikan data yang dimasukkan sudah sesuai."
@@ -135,13 +129,7 @@ export default function DaftarMuzakkiUnsilPage() {
         return;
       }
 
-      if (!found) {
-        setSearchError(
-          "Kombinasi NIP dan Tanggal Lahir tidak ditemukan dalam sistem kepegawaian UNSIL. Pastikan data yang dimasukkan sudah sesuai."
-        );
-        setPegawaiTerpilih(null);
-        return;
-      }
+      const found = res.data;
 
       // Perbarui fakultas dan jurusan terpilih (mendukung fakultas standar maupun unit/penempatan Tendik & Pascasarjana)
       const matchedFakultas = found.unit
@@ -201,7 +189,12 @@ export default function DaftarMuzakkiUnsilPage() {
 
       setFormError("");
     } catch (err) {
-      setSearchError(err.message || "Gagal mencari data pegawai. Silakan coba lagi.");
+      setSearchError(
+        getFriendlyErrorMessage(
+          err,
+          "Gagal mencari data pegawai. Silakan coba lagi."
+        )
+      );
       setPegawaiTerpilih(null);
     } finally {
       setIsSearching(false);
@@ -217,8 +210,8 @@ export default function DaftarMuzakkiUnsilPage() {
       nama: "",
       nip: "",
       nik: "",
-      unit: "",
-      jurusan: "",
+      unit: FAKULTAS_LIST[0] || "",
+      jurusan: FAKULTAS_JURUSAN_UNSIL[FAKULTAS_LIST[0]]?.[0] || "",
       jabatan: "",
       email: "",
       noHp: "",
@@ -240,21 +233,8 @@ export default function DaftarMuzakkiUnsilPage() {
     setSelectedJurusan(FAKULTAS_JURUSAN_UNSIL[FAKULTAS_LIST[0]][0]);
   };
 
-  // =========================================================
-  // STATE KOMPONEN PENGHASILAN UNTUK ZAKAT
-  // =========================================================
-
-  const INCOME_COMPONENTS = [
-    { id: 'gajiPokok', label: 'Gaji Pokok' },
-    { id: 'tunjanganFungsional', label: 'Tunjangan Fungsional' },
-    { id: 'tunjanganProfesi', label: 'Tunjangan Profesi' },
-    { id: 'tunjanganJabatanStruktural', label: 'Tunjangan Jabatan Struktural' },
-    { id: 'tunjanganDosenTugasTambahan', label: 'Tunjangan Dosen Tugas Tambahan' },
-    { id: 'tunjanganKinerja', label: 'Tunjangan Kinerja (Tukin)' },
-  ];
-
   const [incomeComponents, setIncomeComponents] = useState(
-    INCOME_COMPONENTS.map(comp => ({
+    INCOME_COMPONENTS.map((comp) => ({
       ...comp,
       selected: false,
       nominal: 0,
@@ -263,19 +243,9 @@ export default function DaftarMuzakkiUnsilPage() {
   );
 
   const toggleIncomeComponent = (id) => {
-    setIncomeComponents(prev =>
-      prev.map(comp =>
+    setIncomeComponents((prev) =>
+      prev.map((comp) =>
         comp.id === id ? { ...comp, selected: !comp.selected } : comp
-      )
-    );
-    setFormError("");
-  };
-
-  const updateIncomeNominal = (id, value) => {
-    const num = Number(value.replace(/\D/g, "")) || 0;
-    setIncomeComponents(prev =>
-      prev.map(comp =>
-        comp.id === id ? { ...comp, nominal: num, zakat: Math.round(num * 0.025) } : comp
       )
     );
     setFormError("");
@@ -409,26 +379,6 @@ export default function DaftarMuzakkiUnsilPage() {
     }
   };
 
-  const terapkanHasilKalkulator = () => {
-    if (hasilKalkulator) {
-      // Terapkan hasil kalkulator ke komponen penghasilan yang sesuai
-      const nominalPakai = hasilKalkulator.value;
-      if (nominalPakai > 0 && jenisKalkulator === "penghasilan") {
-        // Set ke Gaji Pokok
-        setIncomeComponents(prev =>
-          prev.map(comp =>
-            comp.id === 'gajiPokok'
-              ? { ...comp, selected: true, nominal: nominalPakai, zakat: Math.round(nominalPakai * 0.025) }
-              : comp
-          )
-        );
-        setShowKalkulator(false);
-      } else {
-        setKalkulatorError("Kalkulator ini hanya untuk Zakat Penghasilan.");
-      }
-    }
-  };
-
   // =========================================================
   // SUBMIT FORM
   // =========================================================
@@ -436,60 +386,78 @@ export default function DaftarMuzakkiUnsilPage() {
   const navigate = useNavigate();
   const [submitting, setSubmitting] = useState(false);
 
+  const showValidationError = (msg) => {
+    setFormError(msg);
+    setTimeout(() => {
+      formErrorRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+    }, 50);
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setFormError("");
 
     // Prioritas 1: Validasi data pegawai wajib
     if (!dataPegawai.nama.trim()) {
-      setFormError("Nama lengkap wajib diisi.");
-      window.scrollTo({ top: 200, behavior: "smooth" });
-      return;
-    }
-    if (!dataPegawai.nik.trim()) {
-      setFormError("NIK wajib diisi.");
-      window.scrollTo({ top: 200, behavior: "smooth" });
+      showValidationError("Nama lengkap wajib diisi. Silakan cari data pegawai terlebih dahulu.");
       return;
     }
     if (!dataPegawai.nip.trim()) {
-      setFormError("NIP wajib diisi.");
-      window.scrollTo({ top: 200, behavior: "smooth" });
+      showValidationError("NIP wajib diisi.");
       return;
     }
-    if (!dataPegawai.jenisKelamin) {
-      setFormError("Jenis Kelamin wajib dipilih.");
-      window.scrollTo({ top: 200, behavior: "smooth" });
+    const cleanNik = dataPegawai.nik.replace(/\D/g, "");
+    if (!cleanNik) {
+      showValidationError("NIK wajib diisi.");
       return;
     }
-    if (!dataPegawai.alamatLengkap.trim()) {
-      setFormError("Alamat Lengkap Domisili wajib diisi.");
-      window.scrollTo({ top: 200, behavior: "smooth" });
+    if (cleanNik.length !== 16) {
+      showValidationError("NIK harus terdiri dari 16 digit angka.");
       return;
     }
-
     if (!dataPegawai.unit.trim()) {
-      setFormError("Fakultas / Unit Kerja wajib diisi.");
-      window.scrollTo({ top: 200, behavior: "smooth" });
+      showValidationError("Fakultas / Unit Kerja wajib dipilih.");
       return;
     }
     if (!dataPegawai.jabatan.trim()) {
-      setFormError("Jabatan wajib diisi.");
-      window.scrollTo({ top: 200, behavior: "smooth" });
+      showValidationError("Jabatan wajib diisi.");
+      return;
+    }
+    if (!dataPegawai.jenisKelamin) {
+      showValidationError("Jenis Kelamin wajib dipilih.");
+      return;
+    }
+    if (!dataPegawai.alamatLengkap.trim()) {
+      showValidationError("Alamat Lengkap Domisili wajib diisi.");
+      return;
+    }
+    if (!dataPegawai.email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dataPegawai.email.trim())) {
+      showValidationError("Email aktif wajib diisi dengan format yang valid.");
+      return;
+    }
+    const cleanHp = dataPegawai.noHp.replace(/\D/g, "");
+    if (cleanHp.length < 8) {
+      showValidationError("Nomor WhatsApp / HP aktif wajib diisi (minimal 8 digit).");
       return;
     }
 
     // Prioritas 2: Validasi komponen penghasilan
     const selected = getSelectedComponents();
     if (selected.length === 0) {
-      setFormError("Pilih minimal satu komponen penghasilan dan isi nominalnya.");
-      window.scrollTo({ top: 400, behavior: "smooth" });
+      showValidationError(
+        pegawaiTerpilih
+          ? "Pilih minimal satu komponen penghasilan yang memiliki nominal untuk dihitung zakatnya."
+          : "Silakan cari data kepegawaian Anda menggunakan NIP dan Tanggal Lahir di bagian 1 terlebih dahulu agar nominal penghasilan terisi otomatis."
+      );
       return;
     }
 
     for (const comp of selected) {
       if (!comp.nominal || comp.nominal < 10000) {
-        setFormError(`Nominal untuk ${comp.label} minimal Rp10.000.`);
-        window.scrollTo({ top: 400, behavior: "smooth" });
+        showValidationError(`Nominal untuk ${comp.label} minimal Rp10.000.`);
         return;
       }
     }
@@ -504,35 +472,34 @@ export default function DaftarMuzakkiUnsilPage() {
     try {
       const totalZakat = getTotalZakat();
       const selectedComps = getSelectedComponents();
-      const jenisJoined = selectedComps.map(c => c.label).join(", ");
 
       const payload = {
-        nama: dataPegawai.nama,
-        nik: dataPegawai.nik,
-        nip: dataPegawai.nip,
+        nama: dataPegawai.nama.trim(),
+        nik: cleanNik,
+        nip: dataPegawai.nip.trim(),
         kategori: "Dosen & Staf UNSIL",
-        pekerjaan: dataPegawai.jabatan || "Dosen / Tenaga Kependidikan",
+        pekerjaan: dataPegawai.jabatan.trim() || "Dosen / Tenaga Kependidikan",
         unit_kerja: `${dataPegawai.unit}${dataPegawai.jurusan ? ` · ${dataPegawai.jurusan}` : ""}`,
         jenis_kelamin: dataPegawai.jenisKelamin,
         tempat_lahir: dataPegawai.tempatLahir,
         tanggal_lahir: dataPegawai.tanggalLahir,
-        alamat_lengkap: dataPegawai.alamatLengkap,
-        email: dataPegawai.email || null,
-        no_hp: dataPegawai.noHp || null,
+        alamat_lengkap: dataPegawai.alamatLengkap.trim(),
+        email: dataPegawai.email.trim() || null,
+        no_hp: dataPegawai.noHp.trim() || null,
         jenis_zakat: "Zakat Penghasilan",
         frekuensi: "bulanan",
         nominal: totalZakat,
-        metode_pembayaran: "Potong Gaji", // default
+        metode_pembayaran: "Potong Gaji",
         pilihan_bank: null,
         pilihan_ewallet: null,
-        kesepakatan_zakat: selectedComps.map(c => ({
+        kesepakatan_zakat: selectedComps.map((c) => ({
           komponen: c.label,
           nominal: c.nominal,
           zakat: c.zakat,
         })),
       };
 
-      await registerPublicMuzakki(payload);
+      const res = await registerPublicMuzakki(payload);
 
       setRegisteredSummary({
         nama: dataPegawai.nama,
@@ -543,6 +510,10 @@ export default function DaftarMuzakkiUnsilPage() {
         selectedComponents: selectedComps,
         totalZakat,
         metodePenyaluran: "Potong Gaji",
+        serverMessage: res?.message || "",
+        accountCreated: Boolean(res?.account_created),
+        whatsappSent: res?.whatsapp_sent,
+        emailSent: res?.email_sent,
       });
 
       setShowSuccessModal(true);
@@ -550,8 +521,15 @@ export default function DaftarMuzakkiUnsilPage() {
       // Reset form setelah sukses
       resetForm();
     } catch (err) {
-      setFormError(err.message || "Gagal mengirim pendaftaran. Silakan coba lagi.");
-      if (err?.status === 422 || (err?.message && err.message.toLowerCase().includes("sudah terdaftar"))) {
+      const msg = getFriendlyErrorMessage(
+        err,
+        "Gagal mengirim pendaftaran. Silakan coba lagi."
+      );
+      showValidationError(msg);
+      if (
+        err?.status === 422 ||
+        (msg && msg.toLowerCase().includes("sudah terdaftar"))
+      ) {
         setShowErrorModal(true);
       }
     } finally {
@@ -559,14 +537,20 @@ export default function DaftarMuzakkiUnsilPage() {
     }
   };
 
-  // Fungsi reset form
+  // Fungsi reset form lengkap
   const resetForm = () => {
+    setNipSearch("");
+    setTglLahirSearch("");
+    setPegawaiTerpilih(null);
+    setSearchError("");
+    setSelectedFakultas(FAKULTAS_LIST[0]);
+    setSelectedJurusan(FAKULTAS_JURUSAN_UNSIL[FAKULTAS_LIST[0]][0]);
     setDataPegawai({
       nama: "",
       nip: "",
       nik: "",
-      unit: "",
-      jurusan: "",
+      unit: FAKULTAS_LIST[0] || "",
+      jurusan: FAKULTAS_JURUSAN_UNSIL[FAKULTAS_LIST[0]]?.[0] || "",
       jabatan: "",
       email: "",
       noHp: "",
@@ -576,7 +560,14 @@ export default function DaftarMuzakkiUnsilPage() {
       tanggalLahir: "",
       alamatLengkap: "",
     });
-    setIncomeComponents(INCOME_COMPONENTS.map(comp => ({ ...comp, selected: false, nominal: 0, zakat: 0 })));
+    setIncomeComponents(
+      INCOME_COMPONENTS.map((comp) => ({
+        ...comp,
+        selected: false,
+        nominal: 0,
+        zakat: 0,
+      }))
+    );
     setSetuju(false);
     setFormError("");
   };
@@ -629,7 +620,7 @@ export default function DaftarMuzakkiUnsilPage() {
                 Pendaftaran Khusus Dosen &amp; Staff UNSIL
               </h2>
               <p className="mt-3 text-xs sm:text-sm leading-relaxed text-slate-600 text-left">
-                Formulir ini khusus untuk Dosen dan Staff Universitas Siliwangi. Anda dapat mencari data dengan NIP dan Nomor HP, atau mengisi data secara manual.
+                Formulir ini khusus untuk Dosen dan Tenaga Kependidikan Universitas Siliwangi. Masukkan NIP dan Tanggal Lahir untuk memuat data kepegawaian serta komponen penghasilan secara otomatis.
               </p>
 
               {/* 3 BULLET POINTS */}
@@ -640,10 +631,10 @@ export default function DaftarMuzakkiUnsilPage() {
                   </div>
                   <div>
                     <h3 className="text-xs sm:text-sm font-semibold text-slate-800">
-                      Data Fleksibel
+                      Data Terverifikasi
                     </h3>
                     <p className="text-[11px] sm:text-xs text-slate-500 leading-relaxed">
-                       Cari dengan NIP & No HP atau isi manual - semua data bisa diedit.
+                      Nominal komponen penghasilan diambil otomatis dari data kepegawaian UNSIL dan dikunci demi akurasi.
                     </p>
                   </div>
                 </div>
@@ -657,7 +648,7 @@ export default function DaftarMuzakkiUnsilPage() {
                       Lebih Cepat &amp; Mudah
                     </h3>
                     <p className="text-[11px] sm:text-xs text-slate-500 leading-relaxed">
-                      Cukup masukkan NIP atau Nama, data muncul otomatis.
+                      Cukup masukkan NIP dan Tanggal Lahir, profil dan rincian penghasilan muncul otomatis.
                     </p>
                   </div>
                 </div>
@@ -1041,7 +1032,7 @@ export default function DaftarMuzakkiUnsilPage() {
                   title="Informasi Zakat Penghasilan"
                 />
                 <p className="mt-1 text-xs text-slate-500">
-                  Pilih komponen penghasilan yang Anda terima, masukkan nominalnya, dan sistem akan menghitung zakat (2,5%) secara otomatis. Anda dapat memilih satu atau lebih komponen.
+                  Nominal penghasilan diisi otomatis dari data kepegawaian UNSIL (terkunci) setelah Anda mencari NIP dan Tanggal Lahir pada langkah 1. Centang satu atau lebih komponen untuk dihitung zakatnya (2,5%).
                 </p>
 
                 <div className="mt-4 overflow-hidden rounded-xl border border-slate-200">
@@ -1069,15 +1060,14 @@ export default function DaftarMuzakkiUnsilPage() {
                             {idx+1}. {comp.label}
                           </td>
                           <td className="px-3 py-2.5">
-                            <div className="flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden">
-                              <span className="px-2.5 py-1 bg-slate-50 text-slate-500 border-r border-slate-200 text-xs">Rp</span>
+                            <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50/80 overflow-hidden">
+                              <span className="px-2.5 py-1 bg-slate-100 text-slate-500 border-r border-slate-200 text-xs">Rp</span>
                               <input
                                 type="text"
                                 inputMode="numeric"
                                 value={formatNominal(comp.nominal)}
-                                onChange={(e) => updateIncomeNominal(comp.id, e.target.value)}
-                                placeholder="Masukkan nominal"
-                                className="w-full px-2.5 py-1 text-xs outline-none"
+                                placeholder="Otomatis dari data kepegawaian"
+                                className="w-full px-2.5 py-1 text-xs outline-none bg-transparent text-slate-600 cursor-not-allowed"
                                 readOnly
                               />
                             </div>
@@ -1137,6 +1127,26 @@ export default function DaftarMuzakkiUnsilPage() {
                     untuk keperluan administrasi serta pelayanan zakat UPZ Universitas Siliwangi.
                   </span>
                 </label>
+
+                {/* INLINE FORM ERROR BANNER */}
+                {formError && (
+                  <div
+                    ref={formErrorRef}
+                    role="alert"
+                    className="mt-5 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs sm:text-sm text-red-700"
+                  >
+                    <AlertCircle size={18} className="shrink-0 mt-0.5 text-red-600" />
+                    <span className="flex-1">{formError}</span>
+                    <button
+                      type="button"
+                      onClick={() => setFormError("")}
+                      className="text-red-500 hover:text-red-700"
+                      aria-label="Tutup pesan error"
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                )}
 
                 {/* BUTTON SUBMIT */}
                 <button
@@ -1302,6 +1312,17 @@ export default function DaftarMuzakkiUnsilPage() {
                 </div>
               </div>
             </div>
+
+            {registeredSummary.accountCreated &&
+              registeredSummary.whatsappSent === false &&
+              registeredSummary.emailSent === false && (
+                <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-left text-xs text-amber-800">
+                  <AlertCircle size={16} className="shrink-0 mt-0.5 text-amber-600" />
+                  <p>
+                    Akun Portal Muzakki Anda berhasil dibuat, namun pengiriman kredensial otomatis melalui WhatsApp/Email sedang terkendala. Silakan hubungi admin UPZ UNSIL untuk mendapatkan password awal Anda.
+                  </p>
+                </div>
+              )}
 
             {/* ACTION BUTTONS */}
             <div className="mt-6 flex flex-col gap-2.5">
@@ -1503,19 +1524,9 @@ export default function DaftarMuzakkiUnsilPage() {
                   {hasilKalkulator.detail}
                 </p>
 
-                <button
-                  type="button"
-                  onClick={terapkanHasilKalkulator}
-                  disabled={hasilKalkulator.value === 0}
-                  className={`mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold shadow-xs transition ${
-                    hasilKalkulator.value === 0
-                      ? "bg-gray-300 text-gray-500 cursor-not-allowed"
-                      : "bg-[#08734f] text-white hover:bg-[#065d40]"
-                  }`}
-                >
-                  <Check size={14} />
-                  Terapkan ke Formulir (Rp {formatNominal(hasilKalkulator.value)})
-                </button>
+                <p className="mt-2.5 text-[11px] text-slate-500 italic">
+                  * Hasil di atas merupakan simulasi perhitungan. Nominal resmi pada formulir diambil otomatis dari data kepegawaian UNSIL.
+                </p>
               </div>
             )}
 

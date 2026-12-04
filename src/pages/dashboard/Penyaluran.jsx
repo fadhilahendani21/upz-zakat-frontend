@@ -10,12 +10,14 @@ import HighlightText from "../../components/common/HighlightText";
 import Combobox from "../../components/common/Combobox";
 import StatCard from "../../components/dashboard/StatCard";
 import ConfirmModal from "../../components/common/ConfirmModal";
+import ErrorBanner from "../../components/common/ErrorBanner";
 import { Pagination, SearchInput, FilterSelect } from "../../components/dashboard/ui";
 import { formatRupiah } from "../../utils/formatRupiah";
 import { getMustahikOptions } from "../../services/mustahikService";
 import { getPenyaluran, savePenyaluran, deleteTransaksi } from "../../services/transaksiService";
 import { getUser } from "../../services/authService";
 import { getProgramOptions } from "../../services/programService";
+import { useToast } from "../../contexts/ToastContext";
 import { NumericFormat } from "react-number-format";
 
 // ── Konstanta ─────────────────────────────────────────────────────────────────
@@ -41,6 +43,8 @@ const BULAN_OPTIONS = [
 function ModalTambah({ onClose, onSaved }) {
   const [mustahik, setMustahik] = useState(null);
   const [programOptions, setProgramOptions] = useState([]);
+  const [loadingPrograms, setLoadingPrograms] = useState(true);
+  const [programError, setProgramError] = useState("");
   const [form, setForm] = useState({
     program_id: "", nominal: "", metode: "Transfer Bank", keterangan: "",
   });
@@ -49,6 +53,7 @@ function ModalTambah({ onClose, onSaved }) {
 
   const setFormField = useCallback((field, value) => {
     setForm(f => ({ ...f, [field]: value }));
+    setError("");
   }, []);
 
   const handleMustahikChange = useCallback((v) => {
@@ -58,23 +63,30 @@ function ModalTambah({ onClose, onSaved }) {
 
   const handleNumericChange = useCallback((values) => {
     setForm(f => ({ ...f, nominal: values.value }));
+    setError("");
+  }, []);
+
+  const loadPrograms = useCallback(async () => {
+    setLoadingPrograms(true);
+    setProgramError("");
+    try {
+      const year = new Date().getFullYear();
+      const data = await getProgramOptions(year);
+      setProgramOptions(data);
+      if (data.length > 0) {
+        setForm(f => ({ ...f, program_id: f.program_id || data[0].id }));
+      }
+    } catch (err) {
+      setProgramOptions([]);
+      setProgramError(err?.message || "Gagal memuat daftar program penyaluran.");
+    } finally {
+      setLoadingPrograms(false);
+    }
   }, []);
 
   useEffect(() => {
-    async function loadPrograms() {
-      try {
-        const year = new Date().getFullYear();
-        const data = await getProgramOptions(year);
-        setProgramOptions(data);
-        if (data.length > 0) {
-          setForm(f => ({ ...f, program_id: data[0].id }));
-        }
-      } catch (err) {
-        console.error("Gagal memuat program penyaluran:", err);
-      }
-    }
     loadPrograms();
-  }, []);
+  }, [loadPrograms]);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -123,12 +135,29 @@ function ModalTambah({ onClose, onSaved }) {
             </div>
             <div className="grid grid-cols-1 gap-3">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">Program Penyaluran</label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-sm font-medium text-gray-700">Program Penyaluran</label>
+                  {programError && (
+                    <button
+                      type="button"
+                      onClick={loadPrograms}
+                      className="text-xs font-medium text-brand-600 hover:underline"
+                    >
+                      Coba Lagi
+                    </button>
+                  )}
+                </div>
                 <select
-                  value={form.program_id} onChange={(e) => setFormField("program_id", e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-lg border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 transition bg-white"
+                  value={form.program_id}
+                  onChange={(e) => setFormField("program_id", e.target.value)}
+                  disabled={loadingPrograms || Boolean(programError)}
+                  className="w-full px-3 py-2.5 rounded-lg border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 transition bg-white disabled:bg-gray-50 disabled:text-gray-400"
                 >
-                  {programOptions.length === 0 ? (
+                  {loadingPrograms ? (
+                    <option value="">Memuat daftar program...</option>
+                  ) : programError ? (
+                    <option value="">Gagal memuat daftar program</option>
+                  ) : programOptions.length === 0 ? (
                     <option value="">Tidak ada program aktif</option>
                   ) : (
                     programOptions.map((p) => (
@@ -136,6 +165,9 @@ function ModalTambah({ onClose, onSaved }) {
                     ))
                   )}
                 </select>
+                {programError && (
+                  <p className="text-xs text-red-600 mt-1">{programError}</p>
+                )}
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -247,11 +279,13 @@ function ModalDetail({ row, onClose, onDelete, isAdmin }) {
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export default function Penyaluran() {
+  const toast = useToast();
   const user = getUser();
   const isAdmin = user?.role === "administrator";
   const [data, setData]     = useState([]);
   const [meta, setMeta]     = useState({ total: 0, current_page: 1, last_page: 1 });
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState("");
   const [bulan, setBulan]   = useState(0);
   const [tahun, setTahun]   = useState(0);
@@ -265,12 +299,14 @@ export default function Penyaluran() {
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setLoadError("");
     try {
       const res = await getPenyaluran({ search, bulan, tahun, page, perPage: 10 });
       setData(res.data);
       setMeta(res.meta);
     } catch (err) {
-      console.error(err);
+      setData([]);
+      setLoadError(err?.message || "Gagal memuat data penyaluran.");
     } finally {
       setLoading(false);
     }
@@ -286,11 +322,10 @@ export default function Penyaluran() {
       if (detailRow?.id === rowToDelete.id) {
         setDetailRow(null);
       }
-      setToastMsg("Transaksi penyaluran berhasil dihapus.");
-      setTimeout(() => setToastMsg(""), 3000);
+      toast.success("Transaksi penyaluran berhasil dihapus.");
       fetchData();
     } catch (err) {
-      setDeleteError(err.message || "Gagal menghapus transaksi.");
+      setDeleteError(err?.message || "Gagal menghapus transaksi.");
     } finally {
       setIsDeleting(false);
     }
@@ -301,48 +336,42 @@ export default function Penyaluran() {
     return () => clearTimeout(t);
   }, [fetchData, search]);
 
-  const [toastMsg, setToastMsg] = useState("");
-
   function handleExport() {
     if (!data.length) {
-      setToastMsg("Tidak ada data penyaluran untuk diekspor.");
-      setTimeout(() => setToastMsg(""), 3000);
+      toast.info("Tidak ada data penyaluran untuk diekspor.");
       return;
     }
-    const headers = ["Kode", "Mustahik", "Program", "Nominal", "Metode", "Tanggal", "Keterangan"];
-    const csvContent = [
-      headers.join(","),
-      ...data.map(row => [
-        row.kode,
-        `"${row.nama}"`,
-        `"${row.program || "-"}"`,
-        row.nominal,
-        `"${row.metode || "-"}"`,
-        `"${new Date(row.tanggal).toLocaleDateString("id-ID")}"`,
-        `"${row.keterangan || "-"}"`
-      ].join(","))
-    ].join("\n");
+    try {
+      const esc = (v) => `"${String(v ?? "-").replace(/"/g, '""')}"`;
+      const headers = ["Kode", "Mustahik", "Program", "Nominal", "Metode", "Tanggal", "Keterangan"];
+      const csvContent = [
+        headers.join(","),
+        ...data.map(row => [
+          esc(row.kode),
+          esc(row.nama),
+          esc(row.program || "-"),
+          row.nominal,
+          esc(row.metode || "-"),
+          esc(new Date(row.tanggal).toLocaleDateString("id-ID")),
+          esc(row.keterangan || "-"),
+        ].join(","))
+      ].join("\n");
 
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `Data_Penyaluran_${new Date().toISOString().split("T")[0]}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-    setToastMsg("Data penyaluran berhasil diekspor ke CSV!");
-    setTimeout(() => setToastMsg(""), 3000);
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Data_Penyaluran_${new Date().toISOString().split("T")[0]}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+      toast.success("Data halaman ini berhasil diekspor ke CSV.");
+    } catch {
+      toast.error("Gagal mengekspor data penyaluran ke CSV.");
+    }
   }
 
   return (
     <div>
-      {/* Toast Notice */}
-      {toastMsg && (
-        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-gray-900 text-white text-xs font-medium shadow-lg animate-[fadeIn_0.15s_ease] flex items-center gap-2">
-          <span>{toastMsg}</span>
-        </div>
-      )}
-
       {/* Header Actions */}
       <div className="flex justify-end mb-4 -mt-3 relative z-20">
         <div className="flex items-center gap-2">
@@ -355,10 +384,16 @@ export default function Penyaluran() {
 
       {/* Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-        <StatCard icon={HandCoins}  label="Total Penyaluran" value={meta.total}                          color="amber"   loading={loading} />
-        <StatCard icon={TrendingUp} label="Total Disalurkan" value={formatRupiah(meta.total_nominal || 0)} color="emerald" loading={loading} />
-        <StatCard icon={Users}      label="Halaman"          value={`${meta.current_page} / ${meta.last_page}`} color="blue" loading={loading} />
+        <StatCard icon={HandCoins}  label="Total Penyaluran" value={loadError ? "—" : meta.total}                          color="amber"   loading={loading} />
+        <StatCard icon={TrendingUp} label="Total Disalurkan" value={loadError ? "—" : formatRupiah(meta.total_nominal || 0)} color="emerald" loading={loading} />
+        <StatCard icon={Users}      label="Halaman"          value={loadError ? "—" : `${meta.current_page} / ${meta.last_page}`} color="blue" loading={loading} />
       </div>
+
+      {loadError && (
+        <div className="mb-4">
+          <ErrorBanner message={loadError} onRetry={fetchData} />
+        </div>
+      )}
 
       {/* Table Card */}
       <Card className="!p-0 overflow-hidden">
@@ -394,15 +429,21 @@ export default function Penyaluran() {
             <tbody className="divide-y divide-gray-50">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-12 text-center">
+                  <td colSpan={7} className="px-5 py-12 text-center">
                     <div className="w-7 h-7 border-3 border-gray-200 border-t-red-400 rounded-full animate-spin mx-auto" />
                     <p className="text-gray-400 text-sm mt-3">Memuat data...</p>
                   </td>
                 </tr>
+              ) : loadError ? (
+                <tr>
+                  <td colSpan={7} className="px-5 py-10 text-center text-gray-500 text-sm">
+                    Data tidak dapat ditampilkan karena terjadi kendala koneksi. Klik <strong>Coba Lagi</strong> di atas.
+                  </td>
+                </tr>
               ) : data.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-12 text-center text-gray-400 text-sm">
-                    {search ? "Tidak ada data yang cocok." : "Belum ada data penyaluran."}
+                  <td colSpan={7} className="px-5 py-12 text-center text-gray-400 text-sm">
+                    {search || bulan || tahun ? "Tidak ada data yang cocok dengan filter." : "Belum ada data penyaluran."}
                   </td>
                 </tr>
               ) : (
@@ -441,7 +482,11 @@ export default function Penyaluran() {
       {showModal && (
         <ModalTambah
           onClose={() => setShowModal(false)}
-          onSaved={() => { setPage(1); fetchData(); }}
+          onSaved={() => {
+            toast.success("Transaksi penyaluran berhasil dicatat.");
+            setPage(1);
+            fetchData();
+          }}
         />
       )}
       {detailRow && (

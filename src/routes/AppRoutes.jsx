@@ -1,6 +1,10 @@
 import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { getToken, getUser } from "../services/authService";
+import {
+  clearStaffSession,
+  safeGetStorageItem,
+} from "../utils/storage";
 import ScrollToTop from "../components/common/ScrollToTop";
 
 // ── Layouts (eager — always needed) ──────────────────────────────────────────
@@ -29,6 +33,7 @@ const MuzakkiDashboard = lazy(() => import("../pages/MuzakkiDashboard"));
 const DaftarMuzakkiPage = lazy(() => import("../pages/DaftarMuzakkiPage"));
 const DaftarMuzakkiUmumPage = lazy(() => import("../pages/DaftarMuzakkiUmumPage"));
 const DaftarMuzakkiUnsilPage = lazy(() => import("../pages/DaftarMuzakkiUnsilPage"));
+const NotFoundPage = lazy(() => import("../pages/NotFoundPage"));
 
 // ── Lazy-loaded Muzakki Pages ────────────────────────────────────────────────
 const ProfilSaya = lazy(() => import("../pages/muzakki/ProfilSaya"));
@@ -72,17 +77,12 @@ function PageLoader() {
   );
 }
 
-/**
- * Guard route: hanya Administrator yang boleh masuk.
- * Operator akan diarahkan ke /dashboard/pengguna.
- * Jika role belum diketahui (null / belum load), biarkan masuk dulu —
- * backend sudah menjaga keamanan di sisi server.
- */
 function StaffRoute({ children }) {
   const token = getToken();
   const user = getUser();
 
   if (!token || !user) {
+    if (token || user) clearStaffSession();
     return <Navigate to="/masuk" replace />;
   }
 
@@ -91,6 +91,7 @@ function StaffRoute({ children }) {
   }
 
   if (!["administrator", "operator"].includes(user.role)) {
+    clearStaffSession();
     return <Navigate to="/masuk" replace />;
   }
 
@@ -102,6 +103,7 @@ function AdminRoute({ children }) {
   const user = getUser();
 
   if (!token || !user) {
+    if (token || user) clearStaffSession();
     return <Navigate to="/masuk" replace />;
   }
 
@@ -113,9 +115,10 @@ function AdminRoute({ children }) {
 }
 
 function MuzakkiRoute({ children }) {
-  const muzakkiToken = localStorage.getItem("muzakki_token");
+  const muzakkiToken = safeGetStorageItem("muzakki_token");
+  const pendingFirstLogin = safeGetStorageItem("muzakki_pending_first_login") === "1";
 
-  if (!muzakkiToken) {
+  if (!muzakkiToken || pendingFirstLogin) {
     return <Navigate to="/muzakki/masuk" replace />;
   }
 
@@ -128,112 +131,55 @@ export default function AppRoutes() {
       <ScrollToTop />
       <Suspense fallback={<PageLoader />}>
         <Routes>
-
           {/* =========================================
               HALAMAN PUBLIK
           ========================================== */}
           <Route element={<PublicLayout />}>
-
             <Route path="/" element={<LandingPage />} />
 
-            {/* =========================
-                TENTANG
-            ========================= */}
+            {/* TENTANG */}
             <Route path="/tentang" element={<TentangPage />} />
+            <Route path="/tentang/kepengurusan" element={<KepengurusanPage />} />
+            <Route path="/tentang/visi-misi" element={<VisiMisiPage />} />
+            <Route path="/tentang/profil-unsil" element={<ProfilUnsilPage />} />
 
-            <Route
-              path="/tentang/kepengurusan"
-              element={<KepengurusanPage />}
-            />
-
-            <Route
-              path="/tentang/visi-misi"
-              element={<VisiMisiPage />}
-            />
-
-            <Route
-              path="/tentang/profil-unsil"
-              element={<ProfilUnsilPage />}
-            />
-
-            {/* =========================
-             PROGRAM
-             ========================= */}
+            {/* PROGRAM */}
             <Route path="/program" element={<ProgramPage />} />
             <Route path="/program/:idOrSlug" element={<ProgramDetailPage />} />
             <Route path="/program/detail" element={<ProgramDetailPage />} />
 
-            {/* =========================
-                BERITA
-            ========================= */}
+            {/* BERITA */}
             <Route path="/berita" element={<BeritaPage />} />
+            <Route path="/berita/:id" element={<BeritaDetailPage />} />
 
-            <Route
-              path="/berita/:id"
-              element={<BeritaDetailPage />}
-            />
-
-            {/* =========================
-                LAPORAN & KONTAK
-            ========================= */}
+            {/* LAPORAN & KONTAK */}
             <Route path="/laporan" element={<LaporanPage />} />
-
             <Route path="/kontak" element={<KontakPage />} />
 
-            {/* =========================
-                DONASI & ZAKAT
-            ========================= */}
+            {/* DONASI & ZAKAT */}
             <Route path="/donasi" element={<DonasiPage />} />
-
             <Route path="/zakat" element={<ZakatPage />} />
+            <Route path="/hitung-zakat" element={<HitungZakatPage />} />
+            <Route path="/kalkulator" element={<Navigate to="/hitung-zakat" replace />} />
 
-            <Route
-              path="/hitung-zakat"
-              element={<HitungZakatPage />}
-            />
+            {/* PENDAFTARAN MUZAKKI */}
+            <Route path="/daftar-muzakki" element={<DaftarMuzakkiPage />} />
+            <Route path="/daftar-muzakki/umum" element={<DaftarMuzakkiUmumPage />} />
+            <Route path="/daftar-muzakki/unsil" element={<DaftarMuzakkiUnsilPage />} />
 
-            <Route
-              path="/kalkulator"
-              element={<Navigate to="/hitung-zakat" replace />}
-            />
-
-            {/* =========================================
-                PENDAFTARAN MUZAKKI
-            ========================================== */}
-
-            {/* Halaman pilihan:
-                Umum / Dosen & Staf UNSIL
-            */}
-            <Route
-              path="/daftar-muzakki"
-              element={<DaftarMuzakkiPage />}
-            />
-
-            {/* Form Muzakki Umum */}
-            <Route
-              path="/daftar-muzakki/umum"
-              element={<DaftarMuzakkiUmumPage />}
-            />
-
-            {/* Form Dosen & Staf UNSIL */}
-            <Route
-              path="/daftar-muzakki/unsil"
-              element={<DaftarMuzakkiUnsilPage />}
-            />
-
+            {/* 404 NOT FOUND */}
+            <Route path="*" element={<NotFoundPage />} />
           </Route>
 
           {/* =========================================
               LOGIN
-              Tanpa navbar/sidebar publik
           ========================================== */}
-          <Route
-            path="/masuk"
-            element={<LoginPage />}
-          />
-
+          <Route path="/masuk" element={<LoginPage />} />
           <Route path="/muzakki/masuk" element={<MuzakkiLoginPage />} />
 
+          {/* =========================================
+              PORTAL MUZAKKI
+          ========================================== */}
           <Route
             path="/muzakki"
             element={
@@ -256,7 +202,7 @@ export default function AppRoutes() {
           </Route>
 
           {/* =========================================
-              DASHBOARD
+              DASHBOARD (ADMINISTRATOR & OPERATOR)
           ========================================== */}
           <Route
             path="/dashboard"
@@ -266,100 +212,29 @@ export default function AppRoutes() {
               </StaffRoute>
             }
           >
-            <Route
-              index
-              element={<DashboardHome />}
-            />
+            <Route index element={<DashboardHome />} />
+            <Route path="pengumpulan" element={<Pengumpulan />} />
+            <Route path="penyaluran" element={<Penyaluran />} />
+            <Route path="muzakki" element={<MuzakkiMustahik />} />
+            <Route path="mustahik" element={<Mustahik />} />
+            <Route path="muzakki-mustahik" element={<MuzakkiMustahik />} />
+            <Route path="zakat-requests" element={<ZakatRequests />} />
+            <Route path="tagihan" element={<Tagihan />} />
+            <Route path="program" element={<Program />} />
+            <Route path="berita" element={<BeritaAdmin />} />
+            <Route path="pengurus" element={<PengurusAdmin />} />
+            <Route path="donasi-online" element={<DonasiOnline />} />
+            <Route path="transaksi" element={<Transaksi />} />
 
-            <Route
-              path="pengumpulan"
-              element={<Pengumpulan />}
-            />
+            {/* Profil & Keamanan tersedia untuk Administrator & Operator;
+                Manajemen Pengguna di dalamnya khusus Administrator */}
+            <Route path="pengguna" element={<Pengguna />} />
 
-            <Route
-              path="penyaluran"
-              element={<Penyaluran />}
-            />
+            <Route path="pengaturan-footer" element={<PengaturanFooterAdmin />} />
+            <Route path="pengaturan-beranda" element={<PengaturanBerandaAdmin />} />
+            <Route path="pengaturan-kontak" element={<PengaturanKontakAdmin />} />
 
-            <Route
-              path="muzakki"
-              element={<MuzakkiMustahik />}
-            />
-
-            <Route
-              path="mustahik"
-              element={<Mustahik />}
-            />
-
-            {/* Legacy redirect tetap ada agar link lama tidak 404 */}
-            <Route
-              path="muzakki-mustahik"
-              element={<MuzakkiMustahik />}
-            />
-
-            <Route
-              path="zakat-requests"
-              element={<ZakatRequests />}
-            />
-
-            <Route
-              path="tagihan"
-              element={<Tagihan />}
-            />
-
-            <Route
-              path="program"
-              element={<Program />}
-            />
-
-            <Route
-              path="berita"
-              element={<BeritaAdmin />}
-            />
-
-            <Route
-              path="pengurus"
-              element={<PengurusAdmin />}
-            />
-
-            <Route
-              path="donasi-online"
-              element={<DonasiOnline />}
-            />
-
-            <Route
-              path="transaksi"
-              element={<Transaksi />}
-            />
-
-            <Route
-              path="pengguna"
-              element={
-                <AdminRoute>
-                  <Pengguna />
-                </AdminRoute>
-              }
-            />
-
-            <Route
-              path="pengaturan-footer"
-              element={<PengaturanFooterAdmin />}
-            />
-
-            <Route
-              path="pengaturan-beranda"
-              element={<PengaturanBerandaAdmin />}
-            />
-
-            <Route
-              path="pengaturan-kontak"
-              element={<PengaturanKontakAdmin />}
-            />
-
-            {/* =========================================
-                HALAMAN KHUSUS ADMINISTRATOR
-            ========================================== */}
-
+            {/* KHUSUS ADMINISTRATOR */}
             <Route
               path="rekening-kas"
               element={
@@ -368,7 +243,6 @@ export default function AppRoutes() {
                 </AdminRoute>
               }
             />
-
             <Route
               path="laporan-keuangan"
               element={
@@ -377,7 +251,6 @@ export default function AppRoutes() {
                 </AdminRoute>
               }
             />
-
             <Route
               path="jurnal"
               element={
@@ -386,7 +259,6 @@ export default function AppRoutes() {
                 </AdminRoute>
               }
             />
-
             <Route
               path="pengaturan"
               element={
@@ -395,11 +267,7 @@ export default function AppRoutes() {
                 </AdminRoute>
               }
             />
-
           </Route>
-
-          <Route path="*" element={<Navigate to="/" replace />} />
-
         </Routes>
       </Suspense>
     </BrowserRouter>

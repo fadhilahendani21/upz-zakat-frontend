@@ -10,12 +10,14 @@ import HighlightText from "../../components/common/HighlightText";
 import Combobox from "../../components/common/Combobox";
 import StatCard from "../../components/dashboard/StatCard";
 import ConfirmModal from "../../components/common/ConfirmModal";
-import { Pagination, SearchInput, FilterSelect, Modal, inputCls } from "../../components/dashboard/ui";
+import ErrorBanner from "../../components/common/ErrorBanner";
+import { Pagination, SearchInput, FilterSelect, inputCls } from "../../components/dashboard/ui";
 import { formatRupiah } from "../../utils/formatRupiah";
 import { getMuzakkiOptions } from "../../services/muzakkiService";
 import { getPengumpulan, savePengumpulan, deleteTransaksi } from "../../services/transaksiService";
 import { getUser } from "../../services/authService";
 import { useSettings, getSettings } from "../../services/settingService";
+import { useToast } from "../../contexts/ToastContext";
 import { NumericFormat } from "react-number-format";
 // ── Konstanta ─────────────────────────────────────────────────────────────────
 const THIS_YEAR = new Date().getFullYear();
@@ -57,6 +59,7 @@ function ModalTambah({ onClose, onSaved }) {
 
   const setFormField = useCallback((field, value) => {
     setForm(f => ({ ...f, [field]: value }));
+    setError("");
   }, []);
 
   const handleMuzakkiChange = useCallback((v) => {
@@ -66,6 +69,7 @@ function ModalTambah({ onClose, onSaved }) {
 
   const handleNumericChange = useCallback((values) => {
     setForm(f => ({ ...f, nominal: values.value }));
+    setError("");
   }, []);
 
   async function handleSubmit(e) {
@@ -230,6 +234,7 @@ function ModalDetail({ row, onClose, onDelete, isAdmin }) {
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export default function Pengumpulan() {
+  const toast = useToast();
   const user = getUser();
   const isAdmin = user?.role === "administrator";
   const settings = useSettings();
@@ -237,6 +242,7 @@ export default function Pengumpulan() {
   const [data, setData]   = useState([]);
   const [meta, setMeta]   = useState({ total: 0, current_page: 1, last_page: 1 });
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [search, setSearch]   = useState("");
   const [kategori, setKategori] = useState("");
   const [bulan, setBulan]     = useState(0);
@@ -251,12 +257,14 @@ export default function Pengumpulan() {
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setLoadError("");
     try {
       const res = await getPengumpulan({ search, kategori, bulan, tahun, page, perPage: 10 });
       setData(res.data);
       setMeta(res.meta);
     } catch (err) {
-      console.error(err);
+      setData([]);
+      setLoadError(err?.message || "Gagal memuat data pengumpulan.");
     } finally {
       setLoading(false);
     }
@@ -272,11 +280,10 @@ export default function Pengumpulan() {
       if (detailRow?.id === rowToDelete.id) {
         setDetailRow(null);
       }
-      setToastMsg("Transaksi pengumpulan berhasil dihapus.");
-      setTimeout(() => setToastMsg(""), 3000);
+      toast.success("Transaksi pengumpulan berhasil dihapus.");
       fetchData();
     } catch (err) {
-      setDeleteError(err.message || "Gagal menghapus transaksi.");
+      setDeleteError(err?.message || "Gagal menghapus transaksi.");
     } finally {
       setIsDeleting(false);
     }
@@ -288,48 +295,42 @@ export default function Pengumpulan() {
     return () => clearTimeout(t);
   }, [fetchData, search]);
 
-  const [toastMsg, setToastMsg] = useState("");
-
   function handleExport() {
     if (!data.length) {
-      setToastMsg("Tidak ada data untuk diekspor pada filter ini.");
-      setTimeout(() => setToastMsg(""), 3000);
+      toast.info("Tidak ada data untuk diekspor pada filter ini.");
       return;
     }
-    const headers = ["Kode", "Muzakki", "Kategori", "Nominal", "Metode", "Tanggal", "Keterangan"];
-    const csvContent = [
-      headers.join(","),
-      ...data.map(row => [
-        row.kode,
-        `"${row.nama}"`,
-        `"${row.kategori}"`,
-        row.nominal,
-        `"${row.metode || "-"}"`,
-        `"${new Date(row.tanggal).toLocaleDateString("id-ID")}"`,
-        `"${row.keterangan || "-"}"`
-      ].join(","))
-    ].join("\n");
+    try {
+      const esc = (v) => `"${String(v ?? "-").replace(/"/g, '""')}"`;
+      const headers = ["Kode", "Muzakki", "Kategori", "Nominal", "Metode", "Tanggal", "Keterangan"];
+      const csvContent = [
+        headers.join(","),
+        ...data.map(row => [
+          esc(row.kode),
+          esc(row.nama),
+          esc(row.kategori),
+          row.nominal,
+          esc(row.metode || "-"),
+          esc(new Date(row.tanggal).toLocaleDateString("id-ID")),
+          esc(row.keterangan || "-"),
+        ].join(","))
+      ].join("\n");
 
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `Data_Pengumpulan_${new Date().toISOString().split("T")[0]}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-    setToastMsg("Data berhasil diekspor ke CSV!");
-    setTimeout(() => setToastMsg(""), 3000);
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Data_Pengumpulan_${new Date().toISOString().split("T")[0]}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+      toast.success("Data halaman ini berhasil diekspor ke CSV.");
+    } catch {
+      toast.error("Gagal mengekspor data pengumpulan ke CSV.");
+    }
   }
 
   return (
     <div>
-      {/* Toast Notice */}
-      {toastMsg && (
-        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-gray-900 text-white text-xs font-medium shadow-lg animate-[fadeIn_0.15s_ease] flex items-center gap-2">
-          <span>{toastMsg}</span>
-        </div>
-      )}
-
       {/* Header Actions */}
       <div className="flex justify-end mb-4 -mt-3 relative z-20">
         <div className="flex items-center gap-2">
@@ -340,10 +341,16 @@ export default function Pengumpulan() {
 
       {/* Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-        <StatCard icon={Wallet}    label="Total Transaksi" value={meta.total}                         color="brand"   loading={loading} />
-        <StatCard icon={TrendingUp} label="Total Nominal"  value={formatRupiah(meta.total_nominal || 0)} color="emerald" loading={loading} />
-        <StatCard icon={Users}     label="Halaman"        value={`${meta.current_page} / ${meta.last_page}`} color="blue" loading={loading} />
+        <StatCard icon={Wallet}    label="Total Transaksi" value={loadError ? "—" : meta.total}                         color="brand"   loading={loading} />
+        <StatCard icon={TrendingUp} label="Total Nominal"  value={loadError ? "—" : formatRupiah(meta.total_nominal || 0)} color="emerald" loading={loading} />
+        <StatCard icon={Users}     label="Halaman"        value={loadError ? "—" : `${meta.current_page} / ${meta.last_page}`} color="blue" loading={loading} />
       </div>
+
+      {loadError && (
+        <div className="mb-4">
+          <ErrorBanner message={loadError} onRetry={fetchData} />
+        </div>
+      )}
 
       {/* Table Card */}
       <Card className="!p-0 overflow-hidden">
@@ -388,10 +395,16 @@ export default function Pengumpulan() {
                     <p className="text-gray-400 text-sm mt-3">Memuat data...</p>
                   </td>
                 </tr>
+              ) : loadError ? (
+                <tr>
+                  <td colSpan={7} className="px-5 py-10 text-center text-gray-500 text-sm">
+                    Data tidak dapat ditampilkan karena terjadi kendala koneksi. Klik <strong>Coba Lagi</strong> di atas.
+                  </td>
+                </tr>
               ) : data.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-5 py-12 text-center text-gray-400 text-sm">
-                    {search || kategori || bulan ? "Tidak ada data yang cocok dengan filter." : "Belum ada data pengumpulan."}
+                    {search || kategori || bulan || tahun ? "Tidak ada data yang cocok dengan filter." : "Belum ada data pengumpulan."}
                   </td>
                 </tr>
               ) : (
@@ -430,7 +443,11 @@ export default function Pengumpulan() {
       {showModal && (
         <ModalTambah
           onClose={() => setShowModal(false)}
-          onSaved={() => { setPage(1); fetchData(); }}
+          onSaved={() => {
+            toast.success("Transaksi pengumpulan berhasil dicatat.");
+            setPage(1);
+            fetchData();
+          }}
         />
       )}
       {detailRow && (

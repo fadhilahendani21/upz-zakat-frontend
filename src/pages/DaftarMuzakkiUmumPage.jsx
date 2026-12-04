@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import {
   UserRound,
@@ -29,8 +29,10 @@ import {
   getZakatConfig,
 } from "../services/zakatService";
 import { registerPublicMuzakki } from "../services/muzakkiService";
+import { getFriendlyErrorMessage } from "../services/apiClient";
 
 export default function DaftarMuzakkiUmumPage() {
+  const formErrorRef = useRef(null);
   // =========================================================
   // STATE DATA DIRI
   // =========================================================
@@ -91,6 +93,7 @@ export default function DaftarMuzakkiUmumPage() {
         selected: !prev[key].selected,
       },
     }));
+    setErrors((prev) => (prev.zakat ? { ...prev, zakat: undefined } : prev));
     setFormError("");
   };
 
@@ -104,6 +107,7 @@ export default function DaftarMuzakkiUmumPage() {
       }
       return { ...prev, [key]: updated };
     });
+    setErrors((prev) => (prev.zakat ? { ...prev, zakat: undefined } : prev));
     setFormError("");
   };
 
@@ -113,7 +117,7 @@ export default function DaftarMuzakkiUmumPage() {
 
   const [metodePenyaluran, setMetodePenyaluran] = useState("transfer-bank"); // "transfer-bank" | "e-wallet" | "qris"
   const [pilihanBank, setPilihanBank] = useState("BSI");
-  const [pilihanEwallet, setPilihanEwallet] = useState("QRIS");
+  const [pilihanEwallet, setPilihanEwallet] = useState("GoPay");
 
   // =========================================================
   // STATE PERSETUJUAN & MODAL SUKSES
@@ -310,21 +314,46 @@ export default function DaftarMuzakkiUmumPage() {
   const navigate = useNavigate();
   const [submitting, setSubmitting] = useState(false);
 
+  const scrollToFormError = () => {
+    setTimeout(() => {
+      formErrorRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+    }, 50);
+  };
+
   const validateForm = () => {
     const err = {};
     if (!formData.nama.trim()) err.nama = "Nama lengkap wajib diisi.";
-    if (!formData.nik.trim()) err.nik = "NIK (KTP) wajib diisi.";
-    if (formData.nik && formData.nik.replace(/\D/g, "").length !== 16) {
+    const cleanNik = formData.nik.replace(/\D/g, "");
+    if (!cleanNik) {
+      err.nik = "NIK (KTP) wajib diisi.";
+    } else if (cleanNik.length !== 16) {
       err.nik = "NIK harus berjumlah 16 digit angka.";
     }
 
-    if (!formData.no_hp.trim()) err.no_hp = "Nomor HP / WhatsApp wajib diisi.";
-    if (!formData.alamat_lengkap.trim()) err.alamat_lengkap = "Alamat lengkap wajib diisi.";
+    const cleanHp = formData.no_hp.replace(/\D/g, "");
+    if (!cleanHp) {
+      err.no_hp = "Nomor HP / WhatsApp wajib diisi.";
+    } else if (cleanHp.length < 8) {
+      err.no_hp = "Nomor HP / WhatsApp minimal 8 digit angka.";
+    }
 
-    // Jika ada error data diri, langsung return tanpa cek yang lain
+    if (
+      formData.email.trim() &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())
+    ) {
+      err.email = "Format email tidak valid.";
+    }
+
+    if (!formData.alamat_lengkap.trim()) {
+      err.alamat_lengkap = "Alamat lengkap wajib diisi.";
+    }
+
     if (Object.keys(err).length > 0) {
       setErrors(err);
-      return false;
+      return "invalid";
     }
 
     const activeZakat = getActiveZakatList();
@@ -338,30 +367,32 @@ export default function DaftarMuzakkiUmumPage() {
       }
     }
 
-    // Jika ada error zakat, return tanpa cek persetujuan
     if (Object.keys(err).length > 0) {
       setErrors(err);
-      return false;
+      return "invalid";
     }
 
-    // Validasi persetujuan terakhir (tidak masuk ke err object)
     if (!setuju) {
+      setErrors({});
       setShowAgreementAlert(true);
-      return false;
+      return "agreement";
     }
 
-    setErrors(err);
-    return true;
+    setErrors({});
+    return "valid";
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setFormError("");
 
-    if (!validateForm()) {
+    const validation = validateForm();
+    if (validation === "agreement") {
+      return;
+    }
+    if (validation !== "valid") {
       setFormError("Mohon lengkapi seluruh isian wajib pada formulir.");
-      // Scroll ke atas untuk melihat error
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      scrollToFormError();
       return;
     }
 
@@ -372,16 +403,16 @@ export default function DaftarMuzakkiUmumPage() {
       const jenisJoined = activeZakat.map((z) => z.jenis).join(", ");
 
       const payload = {
-        nama: formData.nama,
-        nik: formData.nik,
+        nama: formData.nama.trim(),
+        nik: formData.nik.replace(/\D/g, ""),
         nip: formData.nip || null,
         jenis_kelamin: formData.jenis_kelamin,
         tempat_lahir: formData.tempat_lahir || null,
         tanggal_lahir: formData.tanggal_lahir || null,
         pekerjaan: formData.pekerjaan || null,
-        alamat_lengkap: formData.alamat_lengkap,
-        email: formData.email || null,
-        no_hp: formData.no_hp,
+        alamat_lengkap: formData.alamat_lengkap.trim(),
+        email: formData.email.trim() || null,
+        no_hp: formData.no_hp.trim(),
         kategori: "Muzakki Umum",
         unit_kerja: "Masyarakat Umum",
         jenis_zakat: jenisJoined,
@@ -389,12 +420,11 @@ export default function DaftarMuzakkiUmumPage() {
         nominal: totalNominal,
         metode_pembayaran: metodePenyaluran,
         pilihan_bank: metodePenyaluran === "transfer-bank" ? pilihanBank : null,
-        pilihan_ewallet:
-          metodePenyaluran === "e-wallet" || metodePenyaluran === "qris" ? pilihanEwallet : null,
+        pilihan_ewallet: metodePenyaluran === "e-wallet" ? pilihanEwallet : null,
         kesepakatan_zakat: activeZakat,
       };
 
-      await registerPublicMuzakki(payload);
+      const res = await registerPublicMuzakki(payload);
 
       setRegisteredSummary({
         nama: formData.nama,
@@ -406,16 +436,35 @@ export default function DaftarMuzakkiUmumPage() {
         metodePenyaluran,
         pilihanBank,
         pilihanEwallet,
+        accountCreated: Boolean(res?.account_created),
+        whatsappSent: res?.whatsapp_sent,
+        emailSent: res?.email_sent,
       });
 
       setShowSuccessModal(true);
 
-      // Reset form setelah sukses
       resetForm();
     } catch (err) {
-      setFormError(err.message || "Gagal mengirim pendaftaran. Silakan coba lagi.");
-      if (err?.status === 422 || (err?.message && err.message.toLowerCase().includes("sudah terdaftar"))) {
+      if (err?.errors && typeof err.errors === "object") {
+        const mappedErrors = {};
+        Object.entries(err.errors).forEach(([field, msgs]) => {
+          const first = Array.isArray(msgs) ? msgs[0] : msgs;
+          if (first) mappedErrors[field] = first;
+        });
+        setErrors((prev) => ({ ...prev, ...mappedErrors }));
+      }
+      const msg = getFriendlyErrorMessage(
+        err,
+        "Gagal mengirim pendaftaran. Silakan coba lagi."
+      );
+      setFormError(msg);
+      if (
+        err?.status === 422 ||
+        (msg && msg.toLowerCase().includes("sudah terdaftar"))
+      ) {
         setShowErrorModal(true);
+      } else {
+        scrollToFormError();
       }
     } finally {
       setSubmitting(false);
@@ -456,8 +505,8 @@ export default function DaftarMuzakkiUmumPage() {
       },
     });
     setMetodePenyaluran("transfer-bank");
-    setPilihanBank("");
-    setPilihanEwallet("");
+    setPilihanBank("BSI");
+    setPilihanEwallet("GoPay");
     setSetuju(false);
     setErrors({});
     setFormError("");
@@ -594,7 +643,11 @@ export default function DaftarMuzakkiUmumPage() {
           ==================================================== */}
           <div className="lg:col-span-8 overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 shadow-sm md:p-8">
             {formError && (
-              <div className="mb-6 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-4 text-xs sm:text-sm text-red-700">
+              <div
+                ref={formErrorRef}
+                role="alert"
+                className="mb-6 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-4 text-xs sm:text-sm text-red-700"
+              >
                 <AlertCircle size={18} className="shrink-0 mt-0.5" />
                 <div className="flex-1">
                   <p className="font-semibold">Mohon Periksa Kembali:</p>
@@ -1441,16 +1494,27 @@ export default function DaftarMuzakkiUmumPage() {
 
                 <div className="flex justify-between text-xs pt-1">
                   <span className="text-gray-500">Preferensi Penyaluran:</span>
-                  <span className="font-semibold text-gray-800 capitalize">
+                  <span className="font-semibold text-gray-800">
                     {registeredSummary.metodePenyaluran === "transfer-bank"
-                      ? `Transfer Bank (${registeredSummary.pilihanBank})`
+                      ? `Transfer Bank (${registeredSummary.pilihanBank || "BSI"})`
                       : registeredSummary.metodePenyaluran === "qris"
-                        ? `QRIS (${registeredSummary.pilihanEwallet})`
-                        : `E-Wallet (${registeredSummary.pilihanEwallet})`}
+                        ? "QRIS"
+                        : `E-Wallet (${registeredSummary.pilihanEwallet || "GoPay"})`}
                   </span>
                 </div>
               </div>
             </div>
+
+            {registeredSummary.accountCreated &&
+              registeredSummary.whatsappSent === false &&
+              registeredSummary.emailSent === false && (
+                <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-left text-xs text-amber-800">
+                  <AlertCircle size={16} className="shrink-0 mt-0.5 text-amber-600" />
+                  <p>
+                    Akun Portal Muzakki Anda berhasil dibuat, namun pengiriman kredensial otomatis melalui WhatsApp/Email sedang terkendala. Silakan hubungi admin UPZ UNSIL untuk mendapatkan password awal Anda.
+                  </p>
+                </div>
+              )}
 
             {/* ACTION BUTTONS */}
             <div className="mt-6 flex flex-col gap-2.5">

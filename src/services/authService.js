@@ -1,91 +1,47 @@
-/**
- * authService.js
- *
- * Strategi yang sama dengan dashboardService:
- *  - Tidak ada VITE_API_URL → login dummy (terima email/password apapun)
- *  - Ada VITE_API_URL → login ke API real, kalau gagal → error ditampilkan ke user
- */
-
-const API_URL = import.meta.env.VITE_API_URL;
-const USE_DUMMY = !API_URL;
-
-// Kredensial demo yang diterima saat mode dummy
-const DEMO_EMAIL = "admin@unsil.ac.id";
+import { apiRequest, API_URL, getStaffToken } from "./apiClient";
+import { clearStaffSession, getStoredJson } from "../utils/storage";
 
 /**
- * Login admin
+ * Login admin / operator
  * POST /api/auth/login
  */
 export async function login(email, password) {
-  // Mode demo: tidak perlu backend, terima email apapun
-  if (USE_DUMMY) {
-    console.info(
-      "%c[UPZ Auth] Mode Demo — login diterima tanpa validasi backend.",
-      "color: #f59e0b; font-weight: bold;"
-    );
-    return {
-      token: "demo-token",
-      user: { name: email.split("@")[0] ?? "Demo User", role: "administrator" },
-    };
-  }
-
-  // Mode real: kirim ke API
-  const res = await fetch(`${API_URL}/auth/login`, {
+  return apiRequest("/auth/login", {
     method: "POST",
-    headers: { 
-      "Content-Type": "application/json",
-      "Accept": "application/json"
-    },
-    body: JSON.stringify({ email, password }),
+    body: { email, password },
+    auth: "none",
+    redirectOn401: false,
+    fallbackError: "Login gagal. Periksa email dan password Anda.",
   });
-
-  const data = await res.json();
-
-  if (!res.ok) {
-    const message =
-      data?.errors?.email?.[0] ??
-      data?.message ??
-      "Login gagal. Periksa email dan password Anda.";
-    throw new Error(message);
-  }
-
-  return data; // { token, user: { name, role } }
 }
 
 /**
- * Logout (hapus token dari server jika bukan mode demo)
+ * Logout (hapus token dari server dan bersihkan sesi lokal)
  */
 export async function logout() {
-  const token = localStorage.getItem("token");
+  const token = getStaffToken();
 
-  if (!USE_DUMMY && token && token !== "demo-token") {
-    await fetch(`${API_URL}/auth/logout`, {
+  if (API_URL && token) {
+    await apiRequest("/auth/logout", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-    }).catch(() => {}); // ignore error, tetap hapus lokal
+      auth: "staff",
+      redirectOn401: false,
+      timeoutMs: 8000,
+    }).catch(() => {});
   }
 
-  localStorage.removeItem("token");
-  localStorage.removeItem("user");
+  clearStaffSession();
 }
 
 export function getToken() {
-  return localStorage.getItem("token");
+  return getStaffToken();
 }
 
 export function getUser() {
-  try {
-    return JSON.parse(localStorage.getItem("user") ?? "null");
-  } catch {
-    return null;
-  }
+  return getStoredJson("user", null);
 }
 
-/** True kalau sedang berjalan tanpa backend (mode demo) */
+/** False — mode demo telah dinonaktifkan agar tidak membypass autentikasi. */
 export function isDemoMode() {
-  return USE_DUMMY;
+  return false;
 }

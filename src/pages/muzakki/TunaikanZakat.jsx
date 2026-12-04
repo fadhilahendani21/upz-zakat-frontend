@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import {
   HandCoins,
   CreditCard,
@@ -6,12 +6,21 @@ import {
   QrCode,
   Building2,
   CheckCircle,
+  Copy,
+  Check,
+  Phone,
+  AlertCircle,
 } from "lucide-react";
 import { submitMuzakkiBayar } from "../../services/muzakkiPortalService";
+import { getFriendlyErrorMessage } from "../../services/apiClient";
 import { useSettings } from "../../services/settingService";
+import { useToast } from "../../contexts/ToastContext";
+import { formatWhatsAppPhone, getStoredJson, setStoredJson } from "../../utils/storage";
 
 export default function TunaikanZakat() {
   const settings = useSettings();
+  const toast = useToast();
+  const errorRef = useRef(null);
   const [activeMethod, setActiveMethod] = useState("potong-gaji");
   const [amount, setAmount] = useState("");
   const [jenisZakat, setJenisZakat] = useState("Zakat Penghasilan");
@@ -19,6 +28,8 @@ export default function TunaikanZakat() {
   const [submitting, setSubmitting] = useState(false);
   const [submitResult, setSubmitResult] = useState(null);
   const [submitError, setSubmitError] = useState("");
+  const [copiedNorek, setCopiedNorek] = useState("");
+  const [qrisImgBroken, setQrisImgBroken] = useState(false);
 
   // =====================================================
   // METODE PEMBAYARAN
@@ -83,9 +94,17 @@ export default function TunaikanZakat() {
     }).format(Number(value) || 0);
   };
 
-  // =====================================================
-  // SUBMIT PEMBAYARAN
-  // =====================================================
+  const handleCopyRek = async (norek) => {
+    try {
+      await navigator.clipboard.writeText(norek);
+      setCopiedNorek(norek);
+      toast.success("Nomor rekening berhasil disalin.");
+      setTimeout(() => setCopiedNorek(""), 2000);
+    } catch {
+      toast.error("Gagal menyalin nomor rekening. Silakan salin secara manual.");
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSubmitError("");
@@ -94,6 +113,9 @@ export default function TunaikanZakat() {
     const numericAmount = Number(amount);
     if (!numericAmount || numericAmount < 10000) {
       setSubmitError("Minimal nominal penunaian zakat adalah Rp 10.000.");
+      setTimeout(() => {
+        errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 50);
       return;
     }
 
@@ -109,17 +131,41 @@ export default function TunaikanZakat() {
         metode: selectedMethod?.label || activeMethod,
         keterangan: catatan,
       });
+      const kode = res.data?.kode || "-";
       setSubmitResult({
-        kode: res.data?.kode || "-",
+        kode,
         jenis: jenisZakat,
         nominal: numericAmount,
         metode: selectedMethod?.label || activeMethod,
         message: res.message,
       });
+      toast.success("Permohonan pembayaran zakat berhasil dicatat.");
+
+      // Catat notifikasi aktivitas nyata untuk lonceng Portal Muzakki
+      const existingNotifs = getStoredJson("muzakki_notifs", []);
+      const nextNotifs = [
+        {
+          id: `muz-trx-${Date.now()}`,
+          title: "Pembayaran Zakat Dicatat",
+          desc: `${jenisZakat} ${formatRupiah(numericAmount)} (${kode}) menunggu verifikasi admin UPZ.`,
+          time: "Baru saja",
+          unread: true,
+          link: "/muzakki/riwayat",
+        },
+        ...(Array.isArray(existingNotifs) ? existingNotifs : []),
+      ].slice(0, 20);
+      setStoredJson("muzakki_notifs", nextNotifs);
+      window.dispatchEvent(new CustomEvent("muzakki_notifs_updated"));
+
       setAmount("");
       setCatatan("");
     } catch (err) {
-      setSubmitError(err.message || "Gagal memproses pembayaran zakat.");
+      setSubmitError(
+        getFriendlyErrorMessage(err, "Gagal memproses pembayaran zakat.")
+      );
+      setTimeout(() => {
+        errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 50);
     } finally {
       setSubmitting(false);
     }
@@ -258,19 +304,37 @@ export default function TunaikanZakat() {
 
               <form onSubmit={handleSubmit} className="space-y-4">
                 {submitError && (
-                  <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs sm:text-sm text-red-700">
-                    {submitError}
+                  <div
+                    ref={errorRef}
+                    role="alert"
+                    className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs sm:text-sm text-red-700"
+                  >
+                    <AlertCircle size={16} className="shrink-0 mt-0.5 text-red-600" />
+                    <span>{submitError}</span>
                   </div>
                 )}
 
                 {submitResult && (
-                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs sm:text-sm text-emerald-800 space-y-1">
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs sm:text-sm text-emerald-800 space-y-2">
                     <p className="font-semibold">
                       {submitResult.message || "Permohonan pembayaran berhasil dicatat."}
                     </p>
                     <p>
                       Kode Transaksi: <span className="font-mono font-bold">{submitResult.kode}</span> · {submitResult.jenis} ({formatRupiah(submitResult.nominal)})
                     </p>
+                    {formatWhatsAppPhone(settings?.profil?.whatsapp) && (
+                      <a
+                        href={`https://wa.me/${formatWhatsAppPhone(settings.profil.whatsapp)}?text=${encodeURIComponent(
+                          `Assalamu'alaikum, saya ingin konfirmasi pembayaran ${submitResult.jenis} sebesar ${formatRupiah(submitResult.nominal)} dengan kode ${submitResult.kode}.`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 transition"
+                      >
+                        <Phone size={13} />
+                        Konfirmasi via WhatsApp
+                      </a>
+                    )}
                   </div>
                 )}
 
@@ -282,7 +346,11 @@ export default function TunaikanZakat() {
 
                   <select
                     value={jenisZakat}
-                    onChange={(e) => setJenisZakat(e.target.value)}
+                    onChange={(e) => {
+                      setJenisZakat(e.target.value);
+                      setSubmitError("");
+                      setSubmitResult(null);
+                    }}
                     className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500"
                   >
                     <option>Zakat Penghasilan</option>
@@ -304,10 +372,14 @@ export default function TunaikanZakat() {
 
                     <input
                       type="number"
-                      min="1"
-                      placeholder="Masukkan nominal zakat"
+                      min="10000"
+                      placeholder="Minimal 10000"
                       value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
+                      onChange={(e) => {
+                        setAmount(e.target.value);
+                        setSubmitError("");
+                        setSubmitResult(null);
+                      }}
                       className="w-full rounded-lg border border-gray-300 py-2.5 pl-10 pr-3.5 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500"
                       required
                     />
@@ -331,26 +403,31 @@ export default function TunaikanZakat() {
                       {bankAccounts.map((account, index) => (
                         <div
                           key={index}
-                          className="rounded-lg border border-blue-100 bg-white p-3"
+                          className="rounded-lg border border-blue-100 bg-white p-3 flex items-center justify-between gap-2"
                         >
-                          <p className="text-[11px] text-gray-500">
-                            {account.bank}
-                          </p>
-
-                          <p className="mt-0.5 text-base font-bold tracking-wide text-gray-900 sm:text-lg">
-                            {account.norek}
-                          </p>
-
-                          <p className="mt-0.5 text-[11px] text-gray-500">
-                            a.n. {account.atas}
-                          </p>
+                          <div>
+                            <p className="text-[11px] text-gray-500">{account.bank}</p>
+                            <p className="mt-0.5 text-base font-bold tracking-wide text-gray-900 sm:text-lg">
+                              {account.norek}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-gray-500">
+                              a.n. {account.atas}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyRek(account.norek)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition cursor-pointer shrink-0"
+                          >
+                            {copiedNorek === account.norek ? <Check size={14} /> : <Copy size={14} />}
+                            {copiedNorek === account.norek ? "Tersalin" : "Salin"}
+                          </button>
                         </div>
                       ))}
                     </div>
 
                     <p className="mt-3 text-[11px] leading-relaxed text-blue-700">
-                      Setelah melakukan transfer, simpan bukti pembayaran
-                      untuk proses verifikasi.
+                      Setelah melakukan transfer, simpan bukti pembayaran untuk proses verifikasi.
                     </p>
                   </div>
                 )}
@@ -365,59 +442,38 @@ export default function TunaikanZakat() {
 
                       <div>
                         <p className="text-sm font-semibold text-purple-900">
-                          Pembayaran E-Wallet
+                          Pembayaran via E-Wallet (GoPay / OVO / DANA)
                         </p>
-
                         <p className="text-[11px] text-purple-700">
-                          Pilih salah satu e-wallet berikut
+                          Transfer dari aplikasi e-wallet Anda ke rekening resmi UPZ berikut
                         </p>
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                      {/* OVO */}
-                      <div className="rounded-lg border border-purple-100 bg-white p-3">
-                        <p className="text-[11px] text-gray-500">OVO</p>
-
-                        <p className="mt-1 text-sm font-bold text-gray-900">
-                          081234567890
+                    <div className="rounded-lg border border-purple-100 bg-white p-3 flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-[11px] text-gray-500">
+                          {bankAccounts[0]?.bank}
                         </p>
-
+                        <p className="mt-0.5 text-base font-bold text-gray-900 font-mono">
+                          {bankAccounts[0]?.norek}
+                        </p>
                         <p className="mt-0.5 text-[11px] text-gray-500">
-                          UPZ Universitas Siliwangi
+                          a.n. {bankAccounts[0]?.atas}
                         </p>
                       </div>
-
-                      {/* GOPAY */}
-                      <div className="rounded-lg border border-purple-100 bg-white p-3">
-                        <p className="text-[11px] text-gray-500">GoPay</p>
-
-                        <p className="mt-1 text-sm font-bold text-gray-900">
-                          081234567890
-                        </p>
-
-                        <p className="mt-0.5 text-[11px] text-gray-500">
-                          UPZ Universitas Siliwangi
-                        </p>
-                      </div>
-
-                      {/* DANA */}
-                      <div className="rounded-lg border border-purple-100 bg-white p-3">
-                        <p className="text-[11px] text-gray-500">DANA</p>
-
-                        <p className="mt-1 text-sm font-bold text-gray-900">
-                          081234567890
-                        </p>
-
-                        <p className="mt-0.5 text-[11px] text-gray-500">
-                          UPZ Universitas Siliwangi
-                        </p>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyRek(bankAccounts[0]?.norek)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-purple-50 px-2.5 py-1.5 text-xs font-semibold text-purple-700 hover:bg-purple-100 transition cursor-pointer shrink-0"
+                      >
+                        {copiedNorek === bankAccounts[0]?.norek ? <Check size={14} /> : <Copy size={14} />}
+                        {copiedNorek === bankAccounts[0]?.norek ? "Tersalin" : "Salin"}
+                      </button>
                     </div>
 
                     <p className="mt-3 text-[11px] leading-relaxed text-purple-700">
-                      Setelah melakukan pembayaran, simpan bukti
-                      pembayaran untuk proses verifikasi.
+                      Setelah melakukan pembayaran, klik Proses Pembayaran di bawah lalu simpan bukti transaksi untuk verifikasi admin UPZ.
                     </p>
                   </div>
                 )}
@@ -434,31 +490,35 @@ export default function TunaikanZakat() {
                         <p className="text-sm font-semibold text-emerald-900">
                           Pembayaran QRIS
                         </p>
-
                         <p className="text-[11px] text-emerald-700">
-                          Scan QR Code untuk melakukan pembayaran
+                          Scan QR Code resmi untuk melakukan pembayaran
                         </p>
                       </div>
                     </div>
 
-                    <div className="flex flex-col items-center justify-center rounded-lg border border-emerald-100 bg-white p-5">
-                      <div className="flex h-40 w-40 items-center justify-center rounded-lg border-2 border-dashed border-gray-300">
-                        <QrCode size={100} className="text-gray-400" />
+                    {!qrisImgBroken ? (
+                      <div className="flex flex-col items-center justify-center rounded-lg border border-emerald-100 bg-white p-5">
+                        <img
+                          src="/dummy-qris.png"
+                          alt="QRIS UPZ Universitas Siliwangi"
+                          onError={() => setQrisImgBroken(true)}
+                          className="h-44 w-44 object-contain"
+                        />
+                        <p className="mt-3 text-xs font-semibold text-gray-700">
+                          QRIS UPZ Universitas Siliwangi
+                        </p>
                       </div>
-
-                      <p className="mt-3 text-xs font-semibold text-gray-700">
-                        QRIS UPZ Universitas Siliwangi
-                      </p>
-
-                      <p className="mt-1 text-center text-[11px] text-gray-500">
-                        Scan QR Code menggunakan aplikasi pembayaran
-                        yang mendukung QRIS.
-                      </p>
-                    </div>
+                    ) : (
+                      <div className="rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-800 leading-relaxed">
+                        Gambar QRIS belum tersedia saat ini. Silakan gunakan metode{" "}
+                        <strong>Transfer Bank</strong> ke rekening{" "}
+                        <strong>{bankAccounts[0]?.bank} {bankAccounts[0]?.norek}</strong>{" "}
+                        atau hubungi admin UPZ untuk memperoleh kode QRIS resmi.
+                      </div>
+                    )}
 
                     <p className="mt-3 text-[11px] leading-relaxed text-emerald-700">
-                      Setelah melakukan pembayaran, simpan bukti
-                      pembayaran untuk proses verifikasi.
+                      Setelah melakukan pembayaran, simpan bukti pembayaran untuk proses verifikasi.
                     </p>
                   </div>
                 )}

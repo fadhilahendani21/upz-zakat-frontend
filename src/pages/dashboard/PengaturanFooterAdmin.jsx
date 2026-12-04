@@ -6,8 +6,6 @@ import {
   Mail,
   Save,
   RotateCcw,
-  CheckCircle2,
-  AlertCircle,
   Loader2,
   Eye,
 } from "lucide-react";
@@ -18,15 +16,15 @@ import {
 } from "../../components/common/SocialIcons";
 import Card from "../../components/common/Card";
 import Button from "../../components/common/Button";
+import ConfirmModal from "../../components/common/ConfirmModal";
+import ErrorBanner from "../../components/common/ErrorBanner";
 import {
   getPengaturanAdmin,
   savePengaturanAdmin,
 } from "../../services/pengaturanService";
+import { useToast } from "../../contexts/ToastContext";
 
-// ============================================================================
-// DUMMY DATA AWAL (Sebelum Backend Laravel selesai)
-// ============================================================================
-const DUMMY_FOOTER_SETTINGS = {
+const DEFAULT_FOOTER_SETTINGS = {
   deskripsi:
     "Unit Pengumpul Zakat (UPZ) Universitas Siliwangi berkomitmen dalam mengelola dan menyalurkan zakat, infak, dan sedekah secara amanah, transparan, dan tepat sasaran untuk kemaslahatan civitas akademika dan masyarakat.",
   sosialMedia: {
@@ -43,28 +41,34 @@ const DUMMY_FOOTER_SETTINGS = {
 };
 
 export default function PengaturanFooterAdmin() {
-  // 1. STATE FORM & STATUS
-  const [formData, setFormData] = useState(DUMMY_FOOTER_SETTINGS);
+  const toast = useToast();
+  const [formData, setFormData] = useState(DEFAULT_FOOTER_SETTINGS);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState(null); // { type: 'success' | 'error', message: '' }
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [resetError, setResetError] = useState("");
 
-  // 2. FUNGSI FETCH DATA AWAL (handleFetch)
   const handleFetch = async () => {
     try {
       setLoading(true);
+      setLoadError("");
       const data = await getPengaturanAdmin("footer");
       if (data) {
-        setFormData((prev) => ({
-          ...prev,
+        setFormData({
+          ...DEFAULT_FOOTER_SETTINGS,
           ...data,
-          sosialMedia: { ...prev.sosialMedia, ...(data.sosialMedia || {}) },
-          kontak: { ...prev.kontak, ...(data.kontak || {}) },
-        }));
+          sosialMedia: {
+            ...DEFAULT_FOOTER_SETTINGS.sosialMedia,
+            ...(data.sosialMedia || {}),
+          },
+          kontak: { ...DEFAULT_FOOTER_SETTINGS.kontak, ...(data.kontak || {}) },
+        });
+      } else {
+        setFormData(DEFAULT_FOOTER_SETTINGS);
       }
     } catch (err) {
-      console.error("Gagal memuat pengaturan footer:", err);
-      showToast("error", "Gagal memuat data pengaturan footer.");
+      setLoadError(err?.message || "Gagal memuat data pengaturan footer.");
     } finally {
       setLoading(false);
     }
@@ -74,15 +78,6 @@ export default function PengaturanFooterAdmin() {
     handleFetch();
   }, []);
 
-  // Helper untuk menampilkan notifikasi toast
-  const showToast = (type, message) => {
-    setToast({ type, message });
-    setTimeout(() => {
-      setToast(null);
-    }, 4000);
-  };
-
-  // Helper perubahan input bertingkat
   const handleChangeDeskripsi = (val) => {
     setFormData((prev) => ({ ...prev, deskripsi: val }));
   };
@@ -101,35 +96,31 @@ export default function PengaturanFooterAdmin() {
     }));
   };
 
-  // 3. FUNGSI SIMPAN PERUBAHAN (handleSave)
   const handleSave = async (e) => {
     e.preventDefault();
     try {
       setSaving(true);
       await savePengaturanAdmin("footer", formData);
-      showToast("success", "Pengaturan footer berhasil disimpan ke database!");
+      toast.success("Pengaturan footer berhasil disimpan.");
     } catch (err) {
-      console.error("Gagal menyimpan footer:", err);
-      showToast("error", err.message || "Terjadi kesalahan saat menyimpan.");
+      toast.error(err?.message || "Terjadi kesalahan saat menyimpan pengaturan footer.");
     } finally {
       setSaving(false);
     }
   };
 
-  // 4. RESET KE DATA DEFAULT
-  const handleReset = async () => {
-    if (confirm("Kembalikan informasi footer ke nilai default awal?")) {
-      try {
-        setSaving(true);
-        await savePengaturanAdmin("footer", DUMMY_FOOTER_SETTINGS);
-        setFormData(DUMMY_FOOTER_SETTINGS);
-        showToast("success", "Pengaturan footer dikembalikan ke default.");
-      } catch (err) {
-        console.error("Gagal reset footer:", err);
-        showToast("error", "Gagal mengembalikan pengaturan ke default.");
-      } finally {
-        setSaving(false);
-      }
+  const handleConfirmReset = async () => {
+    try {
+      setSaving(true);
+      setResetError("");
+      await savePengaturanAdmin("footer", DEFAULT_FOOTER_SETTINGS);
+      setFormData(DEFAULT_FOOTER_SETTINGS);
+      setShowResetConfirm(false);
+      toast.success("Pengaturan footer dikembalikan ke default.");
+    } catch (err) {
+      setResetError(err?.message || "Gagal mengembalikan pengaturan footer ke default.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -142,32 +133,31 @@ export default function PengaturanFooterAdmin() {
     );
   }
 
+  if (loadError) {
+    return (
+      <div className="max-w-2xl py-8">
+        <ErrorBanner
+          variant="card"
+          title="Gagal Memuat Pengaturan Footer"
+          message={loadError}
+          onRetry={handleFetch}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 max-w-5xl">
-      {/* Toast Notifikasi Feedback */}
-      {toast && (
-        <div
-          className={`fixed top-5 right-5 z-[70] flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg text-xs sm:text-sm font-medium animate-[fadeIn_0.2s_ease] ${
-            toast.type === "success"
-              ? "bg-emerald-600 text-white shadow-emerald-600/20"
-              : "bg-red-600 text-white shadow-red-600/20"
-          }`}
-        >
-          {toast.type === "success" ? (
-            <CheckCircle2 size={18} />
-          ) : (
-            <AlertCircle size={18} />
-          )}
-          <span>{toast.message}</span>
-        </div>
-      )}
-
       {/* Action Bar */}
       <div className="flex items-center justify-end gap-2">
         <Button
           type="button"
           variant="outline"
-          onClick={handleReset}
+          disabled={saving}
+          onClick={() => {
+            setResetError("");
+            setShowResetConfirm(true);
+          }}
           className="flex items-center gap-1.5 text-xs py-2 px-3 text-gray-600 hover:text-gray-900"
         >
           <RotateCcw size={14} />
@@ -175,7 +165,8 @@ export default function PengaturanFooterAdmin() {
         </Button>
 
         <Button
-          onClick={handleSave}
+          type="submit"
+          form="footer-settings-form"
           disabled={saving}
           className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white shadow-sm py-2 px-4 text-xs sm:text-sm font-semibold"
         >
@@ -188,7 +179,7 @@ export default function PengaturanFooterAdmin() {
         </Button>
       </div>
 
-      <form onSubmit={handleSave} className="space-y-6">
+      <form id="footer-settings-form" onSubmit={handleSave} className="space-y-6">
         {/* ===================================================================
             SEKSI 1: DESKRIPSI SINGKAT
         =================================================================== */}
@@ -420,6 +411,23 @@ export default function PengaturanFooterAdmin() {
           </Button>
         </div>
       </form>
+
+      <ConfirmModal
+        isOpen={showResetConfirm}
+        onClose={() => {
+          if (saving) return;
+          setShowResetConfirm(false);
+          setResetError("");
+        }}
+        onConfirm={handleConfirmReset}
+        title="Reset Pengaturan Footer?"
+        message="Seluruh informasi deskripsi, media sosial, dan kontak footer akan dikembalikan ke nilai default awal. Lanjutkan?"
+        confirmText={saving ? "Mereset..." : "Ya, Reset Default"}
+        cancelText="Batal"
+        variant="warning"
+        loading={saving}
+        errorMessage={resetError}
+      />
     </div>
   );
 }

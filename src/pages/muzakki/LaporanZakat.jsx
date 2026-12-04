@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import {
   FileText,
   Download,
@@ -7,6 +7,9 @@ import {
   PieChart,
 } from "lucide-react";
 import { getMuzakkiTransaksi } from "../../services/muzakkiPortalService";
+import { getFriendlyErrorMessage } from "../../services/apiClient";
+import { useToast } from "../../contexts/ToastContext";
+import ErrorBanner from "../../components/common/ErrorBanner";
 
 const DEFAULT_MONTHS_CHART = [
   { bulan: "Jan", nominal: 0 },
@@ -24,6 +27,7 @@ const DEFAULT_MONTHS_CHART = [
 ];
 
 export default function LaporanZakat() {
+  const toast = useToast();
   const currentYear = new Date().getFullYear();
   const [selectedYear, setSelectedYear] = useState(String(currentYear));
   const [selectedMonth, setSelectedMonth] = useState("all");
@@ -31,7 +35,6 @@ export default function LaporanZakat() {
   const [apiSummary, setApiSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState("");
-  const [infoMsg, setInfoMsg] = useState("");
 
   const years = [String(currentYear), String(currentYear - 1), String(currentYear - 2)];
 
@@ -51,29 +54,31 @@ export default function LaporanZakat() {
     { value: "12", label: "Desember" },
   ];
 
-  useEffect(() => {
-    let active = true;
-    async function loadLaporan() {
-      setLoading(true);
-      setErrorMsg("");
-      try {
-        const res = await getMuzakkiTransaksi({
-          tahun: selectedYear,
-          bulan: selectedMonth,
-        });
-        if (!active) return;
-        setTransactions(Array.isArray(res?.data) ? res.data : []);
-        setApiSummary(res?.summary || null);
-      } catch (err) {
-        if (!active) return;
-        setErrorMsg(err.message || "Gagal memuat laporan zakat.");
-      } finally {
-        if (active) setLoading(false);
-      }
+  const loadLaporan = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg("");
+    try {
+      const res = await getMuzakkiTransaksi({
+        tahun: selectedYear,
+        bulan: selectedMonth,
+      });
+      setTransactions(Array.isArray(res?.data) ? res.data : []);
+      setApiSummary(res?.summary || null);
+    } catch (err) {
+      // Reset data tahun sebelumnya agar tidak menyesatkan di bawah label tahun baru
+      setTransactions([]);
+      setApiSummary(null);
+      setErrorMsg(
+        getFriendlyErrorMessage(err, "Gagal memuat laporan zakat.")
+      );
+    } finally {
+      setLoading(false);
     }
-    loadLaporan();
-    return () => { active = false; };
   }, [selectedYear, selectedMonth]);
+
+  useEffect(() => {
+    loadLaporan();
+  }, [loadLaporan]);
 
   const summary = useMemo(() => {
     const perJenis = apiSummary?.per_jenis || [];
@@ -143,8 +148,12 @@ export default function LaporanZakat() {
   };
 
   const handleDownloadExcel = () => {
+    if (transactions.length === 0) {
+      toast.info("Belum ada data transaksi pada periode ini untuk diekspor.");
+      return;
+    }
     exportCsv();
-    setInfoMsg(`Laporan CSV/Excel tahun ${selectedYear} berhasil diunduh.`);
+    toast.success(`Laporan CSV tahun ${selectedYear} berhasil diunduh.`);
   };
 
   const handleSendEmail = () => {
@@ -162,18 +171,6 @@ export default function LaporanZakat() {
 
   return (
     <div className="p-4 sm:p-6 space-y-5">
-
-      {errorMsg && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {errorMsg}
-        </div>
-      )}
-
-      {infoMsg && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          {infoMsg}
-        </div>
-      )}
 
       {/* =========================
           FILTER PERIODE
@@ -235,16 +232,27 @@ export default function LaporanZakat() {
           {/* Tombol Unduh */}
           <button
             type="button"
+            disabled={loading || !!errorMsg}
             onClick={handleDownloadReport}
-            className="flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-600 text-white text-sm font-medium rounded-lg hover:bg-emerald-700 transition shrink-0"
+            className="flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-600 text-white text-sm font-medium rounded-lg hover:bg-emerald-700 disabled:opacity-50 transition shrink-0"
           >
             <Download size={16} />
-            <span>Unduh Laporan</span>
+            <span>Cetak / Simpan PDF</span>
           </button>
 
         </div>
       </div>
 
+      {errorMsg ? (
+        <ErrorBanner
+          variant="card"
+          title="Gagal Memuat Laporan Zakat"
+          message={errorMsg}
+          onRetry={loadLaporan}
+          retrying={loading}
+        />
+      ) : (
+        <>
       {/* =========================
           SUMMARY CARDS
       ========================= */}
@@ -262,11 +270,11 @@ export default function LaporanZakat() {
           </div>
 
           <p className="text-xl sm:text-2xl font-bold">
-            {formatRupiah(summary.totalZakat)}
+            {loading ? "..." : formatRupiah(summary.totalZakat)}
           </p>
 
           <p className="text-xs text-emerald-100 mt-1">
-            {summary.totalTransaksi} transaksi
+            {loading ? "Memuat..." : `${summary.totalTransaksi} transaksi`}
           </p>
         </div>
 
@@ -482,8 +490,9 @@ export default function LaporanZakat() {
               {/* PDF */}
               <button
                 type="button"
+                disabled={loading}
                 onClick={handleDownloadPDF}
-                className="w-full flex items-center gap-2 px-3.5 py-2.5 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition text-xs sm:text-sm font-medium text-gray-700 text-left"
+                className="w-full flex items-center gap-2 px-3.5 py-2.5 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 transition text-xs sm:text-sm font-medium text-gray-700 text-left"
               >
                 <FileText
                   size={16}
@@ -491,15 +500,16 @@ export default function LaporanZakat() {
                 />
 
                 <span>
-                  Download PDF
+                  Cetak / Simpan PDF
                 </span>
               </button>
 
               {/* Excel */}
               <button
                 type="button"
+                disabled={loading || transactions.length === 0}
                 onClick={handleDownloadExcel}
-                className="w-full flex items-center gap-2 px-3.5 py-2.5 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition text-xs sm:text-sm font-medium text-gray-700 text-left"
+                className="w-full flex items-center gap-2 px-3.5 py-2.5 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition text-xs sm:text-sm font-medium text-gray-700 text-left"
               >
                 <FileText
                   size={16}
@@ -514,8 +524,9 @@ export default function LaporanZakat() {
               {/* Email */}
               <button
                 type="button"
+                disabled={loading}
                 onClick={handleSendEmail}
-                className="w-full flex items-center gap-2 px-3.5 py-2.5 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition text-xs sm:text-sm font-medium text-gray-700 text-left"
+                className="w-full flex items-center gap-2 px-3.5 py-2.5 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 transition text-xs sm:text-sm font-medium text-gray-700 text-left"
               >
                 <span className="text-base">
                   📧
@@ -531,6 +542,8 @@ export default function LaporanZakat() {
 
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

@@ -1,17 +1,16 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   Wallet,
   HandCoins,
   Users,
   HeartHandshake,
-  TrendingUp,
   ArrowDownLeft,
   ArrowUpRight,
-  ShieldCheck,
-  CheckCircle2,
 } from "lucide-react";
 import { getPublicLaporan } from "../services/donasiService";
+import { getFriendlyErrorMessage } from "../services/apiClient";
 import { useSettings } from "../services/settingService";
+import ErrorBanner from "../components/common/ErrorBanner";
 
 function formatRupiah(value) {
   return new Intl.NumberFormat("id-ID", {
@@ -36,7 +35,11 @@ function RincianList({ title, items, total, type = "penerimaan" }) {
                 : "bg-brand-50 text-brand-600"
             }`}
           >
-            {isPenerimaan ? <ArrowDownLeft size={18} /> : <ArrowUpRight size={18} />}
+            {isPenerimaan ? (
+              <ArrowDownLeft size={18} />
+            ) : (
+              <ArrowUpRight size={18} />
+            )}
           </div>
           <h3 className="text-base font-bold text-gray-900">{title}</h3>
         </div>
@@ -64,7 +67,9 @@ function RincianList({ title, items, total, type = "penerimaan" }) {
               return (
                 <div key={item.label} className="group">
                   <div className="flex items-center justify-between text-xs sm:text-sm">
-                    <span className="text-gray-700 font-medium">{item.label}</span>
+                    <span className="text-gray-700 font-medium">
+                      {item.label}
+                    </span>
 
                     <div className="flex items-center gap-2">
                       <span className="text-[11px] text-gray-400 font-normal">
@@ -79,9 +84,7 @@ function RincianList({ title, items, total, type = "penerimaan" }) {
                   <div className="mt-1.5 w-full h-2 rounded-full bg-gray-100 overflow-hidden">
                     <div
                       className={`h-full rounded-full transition-all duration-500 ${
-                        isPenerimaan
-                          ? "bg-emerald-500"
-                          : "bg-brand-600"
+                        isPenerimaan ? "bg-emerald-500" : "bg-brand-600"
                       }`}
                       style={{ width: `${percent}%` }}
                     />
@@ -114,26 +117,30 @@ export default function LaporanPage() {
   const settings = useSettings();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const loadLaporan = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const res = await getPublicLaporan();
+      setData(res || null);
+    } catch (err) {
+      setData(null);
+      setError(
+        getFriendlyErrorMessage(
+          err,
+          "Gagal memuat laporan transparansi dari server."
+        )
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    async function loadLaporan() {
-      setLoading(true);
-
-      try {
-        const res = await getPublicLaporan();
-
-        if (res) {
-          setData(res);
-        }
-      } catch {
-        setData(null);
-      } finally {
-        setLoading(false);
-      }
-    }
-
     loadLaporan();
-  }, []);
+  }, [loadLaporan]);
 
   const totalPenerimaan = data?.penerimaan?.length
     ? data.penerimaan.reduce((sum, i) => sum + i.amount, 0)
@@ -143,51 +150,39 @@ export default function LaporanPage() {
     ? data.penyaluran.reduce((sum, i) => sum + i.amount, 0)
     : 0;
 
-  const penerimaanList = data?.penerimaan?.length
-    ? data.penerimaan
-    : [];
-
-  const penyaluranList = data?.penyaluran?.length
-    ? data.penyaluran
-    : [];
+  const penerimaanList = data?.penerimaan?.length ? data.penerimaan : [];
+  const penyaluranList = data?.penyaluran?.length ? data.penyaluran : [];
 
   const stats = [
     {
       icon: Wallet,
       label: "Total Dana Terkumpul",
       value: formatRupiah(data?.total_masuk ?? 0),
-      period: `Tahun ${data?.tahun || new Date().getFullYear()
-        }`,
+      period: `Tahun ${data?.tahun || new Date().getFullYear()}`,
     },
     {
       icon: HandCoins,
       label: "Total Dana Disalurkan",
       value: formatRupiah(data?.total_keluar ?? 0),
-      period: `Tahun ${data?.tahun || new Date().getFullYear()
-        }`,
+      period: `Tahun ${data?.tahun || new Date().getFullYear()}`,
     },
     {
       icon: Users,
       label: "Total Muzakki Aktif",
-      value: `${data?.total_muzakki ?? 0} Orang`,
-      period: `Terdaftar`,
+      value: `${(data?.total_muzakki ?? 0).toLocaleString("id-ID")} Orang`,
+      period: "Terdaftar",
     },
     {
       icon: HeartHandshake,
       label: "Total Mustahik Aktif",
-      value: `${data?.total_mustahik ?? 0} Orang`,
-      period: `Penerima Manfaat`,
+      value: `${(data?.total_mustahik ?? 0).toLocaleString("id-ID")} Orang`,
+      period: "Penerima Manfaat",
     },
   ];
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-white via-[#f8fff8] to-[#dff5df]">
-
-
-      {/* =====================================================
-          HEADER
-      ====================================================== */}
-
+      {/* HEADER */}
       <section className="w-full bg-brand-700 text-white">
         <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
           <div className="text-center">
@@ -197,101 +192,102 @@ export default function LaporanPage() {
 
             <p className="mx-auto mt-2 max-w-3xl text-xs leading-relaxed text-green-50 sm:text-sm">
               {settings?.profil?.namaLembaga || "UPZ Unsil"} berkomitmen
-              mengelola dana zakat, infak, dan sedekah secara transparan
-              dan akuntabel. Berikut ringkasan penerimaan dan penyaluran
-              dana publik.
+              mengelola dana zakat, infak, dan sedekah secara transparan dan
+              akuntabel. Berikut ringkasan penerimaan dan penyaluran dana
+              publik.
             </p>
           </div>
         </div>
       </section>
 
-
-      {/* =====================================================
-          STATISTIK
-      ====================================================== */}
-
-      <section className="max-w-7xl mx-auto px-4 pt-6 pb-6 sm:px-6 sm:pt-10 sm:pb-8">
-
-        {loading ? (
-
-          <div className="text-center py-8">
-
-            <div className="w-8 h-8 border-3 border-brand-200 border-t-brand-600 rounded-full animate-spin mx-auto mb-2" />
-
-            <p className="text-xs text-gray-400">
-              Memuat laporan dari database...
-            </p>
-
-          </div>
-
-        ) : (
-
+      {loading ? (
+        <section className="max-w-7xl mx-auto px-4 pt-6 pb-16 sm:px-6 sm:pt-10 space-y-6">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-
-            {stats.map((stat) => {
-
-              const Icon = stat.icon;
-
-              return (
-
-                <div
-                  key={stat.label}
-                  className="bg-white rounded-2xl border border-gray-100 shadow-xs p-3.5 sm:p-5 flex items-center gap-3 sm:gap-3.5"
-                >
-
-                  <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center shrink-0">
-
-                    <Icon size={19} />
-
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[11px] sm:text-xs text-gray-500 font-medium truncate">
-                      {stat.label}
-                    </p>
-
-                    <p className="mt-0.5 text-xs sm:text-base lg:text-lg font-bold text-gray-900 leading-tight break-words">
-                      {stat.value}
-                    </p>
-
-                    <p className="mt-0.5 text-[10px] sm:text-[11px] text-gray-400">
-                      {stat.period}
-                    </p>
-                  </div>
-
-                </div>
-
-              );
-            })}
-
+            {[1, 2, 3, 4].map((n) => (
+              <div
+                key={n}
+                className="bg-white rounded-2xl border border-gray-100 p-5 animate-pulse space-y-2.5"
+              >
+                <div className="h-3 bg-gray-200 rounded w-1/2" />
+                <div className="h-6 bg-gray-200 rounded w-3/4" />
+                <div className="h-2.5 bg-gray-100 rounded w-1/3" />
+              </div>
+            ))}
           </div>
+          <div className="grid sm:grid-cols-2 gap-4 sm:gap-6">
+            {[1, 2].map((n) => (
+              <div
+                key={n}
+                className="bg-white rounded-2xl border border-gray-100 p-6 animate-pulse space-y-4 h-56"
+              >
+                <div className="h-5 bg-gray-200 rounded w-1/3" />
+                <div className="h-3 bg-gray-100 rounded w-full" />
+                <div className="h-3 bg-gray-100 rounded w-5/6" />
+                <div className="h-3 bg-gray-100 rounded w-2/3" />
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : error ? (
+        <section className="max-w-7xl mx-auto px-4 py-12 sm:px-6">
+          <ErrorBanner
+            variant="card"
+            title="Laporan Tidak Dapat Dimuat"
+            message={error}
+            onRetry={loadLaporan}
+            retrying={loading}
+          />
+        </section>
+      ) : (
+        <>
+          {/* STATISTIK */}
+          <section className="max-w-7xl mx-auto px-4 pt-6 pb-6 sm:px-6 sm:pt-10 sm:pb-8">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+              {stats.map((stat) => {
+                const Icon = stat.icon;
+                return (
+                  <div
+                    key={stat.label}
+                    className="bg-white rounded-2xl border border-gray-100 shadow-xs p-3.5 sm:p-5 flex items-center gap-3 sm:gap-3.5"
+                  >
+                    <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center shrink-0">
+                      <Icon size={19} />
+                    </div>
 
-        )}
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] sm:text-xs text-gray-500 font-medium truncate">
+                        {stat.label}
+                      </p>
+                      <p className="mt-0.5 text-xs sm:text-base lg:text-lg font-bold text-gray-900 leading-tight break-words">
+                        {stat.value}
+                      </p>
+                      <p className="mt-0.5 text-[10px] sm:text-[11px] text-gray-400">
+                        {stat.period}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
 
-      </section>
-
-      {/* =====================================================
-          RINCIAN
-      ====================================================== */}
-
-      <section className="max-w-7xl mx-auto px-4 pb-12 sm:px-6 sm:pb-16 grid sm:grid-cols-2 gap-4 sm:gap-6">
-
-        <RincianList
-          title="Rincian Penerimaan"
-          items={penerimaanList}
-          total={totalPenerimaan}
-          type="penerimaan"
-        />
-
-        <RincianList
-          title="Rincian Penyaluran"
-          items={penyaluranList}
-          total={totalPenyaluran}
-          type="penyaluran"
-        />
-
-      </section>
-
+          {/* RINCIAN */}
+          <section className="max-w-7xl mx-auto px-4 pb-12 sm:px-6 sm:pb-16 grid sm:grid-cols-2 gap-4 sm:gap-6">
+            <RincianList
+              title="Rincian Penerimaan"
+              items={penerimaanList}
+              total={totalPenerimaan}
+              type="penerimaan"
+            />
+            <RincianList
+              title="Rincian Penyaluran"
+              items={penyaluranList}
+              total={totalPenyaluran}
+              type="penyaluran"
+            />
+          </section>
+        </>
+      )}
     </div>
   );
 }

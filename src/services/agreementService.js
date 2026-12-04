@@ -1,122 +1,68 @@
-/**
- * agreementService.js
- * Layanan untuk fitur perubahan kesepakatan zakat.
- * - Publik: muzakki ajukan perubahan
- * - Admin: lihat, approve, tolak permintaan
- */
-
-const API_URL = import.meta.env.VITE_API_URL;
-
-function authHeaders() {
-  const token = localStorage.getItem("token");
-  return {
-    "Content-Type": "application/json",
-    Accept: "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
-}
-
-async function handleResponse(res, isProtected = false) {
-  if (isProtected && res.status === 401) {
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
-    window.location.href = "/masuk";
-    throw new Error("Sesi habis. Silakan login kembali.");
-  }
-
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const validationMsg = Object.values(json.errors ?? {}).flat().join(", ");
-    const msg = validationMsg || json.message || "Terjadi kesalahan.";
-    throw new Error(msg);
-  }
-  return json;
-}
+import { apiRequest } from "./apiClient";
 
 /**
  * POST /api/public/zakat-request
  * Muzakki ajukan perubahan kesepakatan zakat.
- * @param {object} payload - { muzakki_id, verification_identifier, alasan, perubahan_diajukan: [...] }
  */
 export async function ajukanPerubahanKesepakatan(payload) {
-  if (!API_URL) {
-    // Demo mode
-    return Promise.resolve({
-      message: "Permohonan perubahan kesepakatan zakat berhasil diajukan (demo).",
-      request_id: `DEMO-${Date.now()}`,
-    });
-  }
-  const res = await fetch(`${API_URL}/public/zakat-request`, {
+  return apiRequest("/public/zakat-request", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify(payload),
+    body: payload,
+    auth: "none",
+    fallbackError: "Gagal mengajukan perubahan kesepakatan zakat.",
   });
-  return handleResponse(res, false);
 }
 
 /**
- * GET /api/zakat-requests  (PROTECTED)
- * Admin: daftar semua permintaan.
- * @param {'pending'|'disetujui'|'ditolak'|'all'} status
+ * GET /api/zakat-requests (PROTECTED)
  */
-export async function getAgreementRequests({ status = "pending", page = 1, perPage = 15 } = {}) {
-  if (!API_URL) {
-    return { data: [], meta: { total: 0, pending_count: 0, disetujui_count: 0, ditolak_count: 0, current_page: 1, last_page: 1 } };
-  }
+export async function getAgreementRequests({
+  status = "pending",
+  page = 1,
+  perPage = 15,
+} = {}) {
   const params = new URLSearchParams({ status, page, per_page: perPage });
-  const res = await fetch(`${API_URL}/zakat-requests?${params}`, {
-    headers: authHeaders(),
+  return apiRequest(`/zakat-requests?${params}`, {
+    auth: "staff",
+    fallbackError: "Gagal memuat daftar permintaan perubahan kesepakatan.",
   });
-  return handleResponse(res, true);
 }
 
 /**
- * GET /api/zakat-requests/pending-count  (PROTECTED)
- * Badge counter untuk notifikasi admin.
+ * GET /api/zakat-requests/pending-count (PROTECTED)
  */
 export async function getPendingRequestCount() {
-  if (!API_URL) return { count: 0 };
   try {
-    const res = await fetch(`${API_URL}/zakat-requests/pending-count`, {
-      headers: authHeaders(),
+    return await apiRequest("/zakat-requests/pending-count", {
+      auth: "staff",
+      fallbackError: "Gagal mengambil jumlah permintaan pending.",
     });
-    if (res.status === 401) {
-      localStorage.removeItem("token");
-      localStorage.removeItem("user");
-      window.location.href = "/masuk";
-      return { count: 0 };
-    }
-    if (!res.ok) return { count: 0 };
-    return res.json();
-  } catch {
-    return { count: 0 };
+  } catch (err) {
+    if (err?.status === 401) throw err;
+    return { count: 0, error: err?.message || "Gagal memuat jumlah permintaan." };
   }
 }
 
 /**
- * PATCH /api/zakat-requests/{id}/approve  (PROTECTED)
- * Admin setujui request.
+ * PATCH /api/zakat-requests/{id}/approve (PROTECTED)
  */
 export async function approveRequest(id, catatanAdmin = "") {
-  if (!API_URL) return { message: "Disetujui (demo mode)." };
-  const res = await fetch(`${API_URL}/zakat-requests/${id}/approve`, {
+  return apiRequest(`/zakat-requests/${id}/approve`, {
     method: "PATCH",
-    headers: authHeaders(),
-    body: JSON.stringify({ catatan_admin: catatanAdmin }),
+    body: { catatan_admin: catatanAdmin },
+    auth: "staff",
+    fallbackError: "Gagal menyetujui permintaan perubahan kesepakatan.",
   });
-  return handleResponse(res, true);
 }
 
 /**
- * PATCH /api/zakat-requests/{id}/reject  (PROTECTED)
- * Admin tolak request.
+ * PATCH /api/zakat-requests/{id}/reject (PROTECTED)
  */
 export async function rejectRequest(id, catatanAdmin = "") {
-  if (!API_URL) return { message: "Ditolak (demo mode)." };
-  const res = await fetch(`${API_URL}/zakat-requests/${id}/reject`, {
+  return apiRequest(`/zakat-requests/${id}/reject`, {
     method: "PATCH",
-    headers: authHeaders(),
-    body: JSON.stringify({ catatan_admin: catatanAdmin }),
+    body: { catatan_admin: catatanAdmin },
+    auth: "staff",
+    fallbackError: "Gagal menolak permintaan perubahan kesepakatan.",
   });
-  return handleResponse(res, true);
 }

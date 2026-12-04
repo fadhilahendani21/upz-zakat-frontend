@@ -12,11 +12,11 @@ import {
   ArrowUpDown,
   Search,
   RotateCcw,
-  CheckCircle2,
 } from "lucide-react";
 import Card from "../../components/common/Card";
 import Button from "../../components/common/Button";
 import ConfirmModal from "../../components/common/ConfirmModal";
+import ErrorBanner from "../../components/common/ErrorBanner";
 import { formatImageUrl } from "../../services/beritaService";
 import {
   getAdminPengurus,
@@ -25,6 +25,7 @@ import {
   deletePengurus,
   resetPengurusToDefault,
 } from "../../services/pengurusService";
+import { useToast } from "../../contexts/ToastContext";
 
 const SUGGESTED_JABATAN = [
   "Ketua UPZ",
@@ -38,11 +39,11 @@ const SUGGESTED_JABATAN = [
 ];
 
 export default function PengurusAdmin() {
+  const toast = useToast();
   const [list, setList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [searchTerm, setSearchTerm] = useState("");
-  const [toastMessage, setToastMessage] = useState(null);
 
   // State Modal Form (Tambah / Edit)
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -59,9 +60,13 @@ export default function PengurusAdmin() {
   const [previewUrl, setPreviewUrl] = useState(null);
   const fileInputRef = useRef(null);
 
-  // State Konfirmasi Hapus
+  // State Konfirmasi Hapus & Reset
   const [deleteId, setDeleteId] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [resetError, setResetError] = useState("");
 
   const fetchPengurus = async () => {
     try {
@@ -70,7 +75,8 @@ export default function PengurusAdmin() {
       const data = await getAdminPengurus();
       setList(data);
     } catch (err) {
-      setError(err.message || "Gagal memuat data pengurus.");
+      setList([]);
+      setError(err?.message || "Gagal memuat data pengurus.");
     } finally {
       setLoading(false);
     }
@@ -79,13 +85,6 @@ export default function PengurusAdmin() {
   useEffect(() => {
     fetchPengurus();
   }, []);
-
-  const showToast = (msg) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage(null);
-    }, 4000);
-  };
 
   const filteredList = useMemo(() => {
     if (!searchTerm.trim()) return list;
@@ -127,13 +126,21 @@ export default function PengurusAdmin() {
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
     if (file) {
+      const allowed = ["image/jpeg", "image/png", "image/webp"];
+      if (!allowed.includes(file.type)) {
+        setFormError("Format foto harus JPG, PNG, atau WebP.");
+        e.target.value = "";
+        return;
+      }
       if (file.size > 3 * 1024 * 1024) {
         setFormError("Ukuran file foto maksimal 3MB.");
+        e.target.value = "";
         return;
       }
       setSelectedFile(file);
       setPreviewUrl(URL.createObjectURL(file));
       setFormError("");
+      e.target.value = "";
     }
   };
 
@@ -165,10 +172,10 @@ export default function PengurusAdmin() {
       }
 
       setIsModalOpen(false);
-      showToast(res.message || "Data pengurus berhasil disimpan.");
+      toast.success(res?.message || "Data pengurus berhasil disimpan.");
       fetchPengurus();
     } catch (err) {
-      setFormError(err.message || "Gagal menyimpan data pengurus.");
+      setFormError(err?.message || "Gagal menyimpan data pengurus.");
     } finally {
       setSubmitting(false);
     }
@@ -178,39 +185,35 @@ export default function PengurusAdmin() {
     if (!deleteId) return;
     try {
       setDeleting(true);
+      setDeleteError("");
       const res = await deletePengurus(deleteId);
       setDeleteId(null);
-      showToast(res.message || "Pengurus berhasil dihapus.");
+      toast.success(res?.message || "Pengurus berhasil dihapus.");
       fetchPengurus();
     } catch (err) {
-      alert(err.message || "Gagal menghapus pengurus.");
+      setDeleteError(err?.message || "Gagal menghapus pengurus.");
     } finally {
       setDeleting(false);
     }
   };
 
-  const handleResetData = async () => {
-    if (confirm("Kembalikan data pengurus ke susunan awal? Perubahan akan di-reset.")) {
-      try {
-        await resetPengurusToDefault();
-        await fetchPengurus();
-        showToast("Data susunan pengurus dikembalikan ke pengaturan awal.");
-      } catch (err) {
-        alert(err.message || "Gagal mereset data pengurus.");
-      }
+  const handleConfirmResetData = async () => {
+    try {
+      setResetting(true);
+      setResetError("");
+      await resetPengurusToDefault();
+      setShowResetConfirm(false);
+      await fetchPengurus();
+      toast.success("Data susunan pengurus dikembalikan ke pengaturan awal.");
+    } catch (err) {
+      setResetError(err?.message || "Gagal mereset data pengurus.");
+    } finally {
+      setResetting(false);
     }
   };
 
   return (
     <div className="space-y-6">
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed top-5 right-5 z-[70] flex items-center gap-2.5 bg-emerald-600 text-white px-4 py-3 rounded-xl shadow-lg shadow-emerald-600/20 text-xs sm:text-sm animate-[fadeIn_0.2s_ease]">
-          <CheckCircle2 size={18} />
-          <span>{toastMessage}</span>
-        </div>
-      )}
-
       {/* Action & Filter Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white p-3.5 rounded-2xl border border-gray-100 shadow-xs">
         <div className="relative flex-1 max-w-md">
@@ -228,7 +231,11 @@ export default function PengurusAdmin() {
           <Button
             type="button"
             variant="outline"
-            onClick={handleResetData}
+            disabled={resetting || loading}
+            onClick={() => {
+              setResetError("");
+              setShowResetConfirm(true);
+            }}
             title="Reset ke data awal"
             className="flex items-center gap-1.5 text-xs py-2 px-3 text-gray-600 hover:text-gray-900"
           >
@@ -248,10 +255,7 @@ export default function PengurusAdmin() {
 
       {/* Error Alert */}
       {error && (
-        <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 flex items-center gap-3">
-          <AlertCircle size={20} className="shrink-0" />
-          <p className="text-sm">{error}</p>
-        </div>
+        <ErrorBanner message={error} onRetry={fetchPengurus} />
       )}
 
       {/* Table Card */}
@@ -273,6 +277,12 @@ export default function PengurusAdmin() {
                   <td colSpan={5} className="py-12 text-center text-gray-500">
                     <Loader2 size={24} className="animate-spin inline-block mr-2 text-brand-600" />
                     Memuat data kepengurusan...
+                  </td>
+                </tr>
+              ) : error ? (
+                <tr>
+                  <td colSpan={5} className="py-12 text-center text-gray-500">
+                    Data pengurus tidak dapat dimuat. Klik <strong>Coba Lagi</strong> di atas.
                   </td>
                 </tr>
               ) : filteredList.length === 0 ? (
@@ -344,7 +354,10 @@ export default function PengurusAdmin() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => setDeleteId(item.id)}
+                            onClick={() => {
+                              setDeleteError("");
+                              setDeleteId(item.id);
+                            }}
                             title="Hapus pengurus"
                             className="p-1.5 rounded-lg text-gray-500 hover:text-red-600 hover:bg-red-50 transition"
                           >
@@ -536,7 +549,11 @@ export default function PengurusAdmin() {
       {/* Modal Konfirmasi Hapus */}
       <ConfirmModal
         isOpen={Boolean(deleteId)}
-        onClose={() => setDeleteId(null)}
+        onClose={() => {
+          if (deleting) return;
+          setDeleteId(null);
+          setDeleteError("");
+        }}
         onConfirm={handleDeleteConfirm}
         title="Hapus Data Pengurus"
         message="Apakah Anda yakin ingin menghapus pengurus ini dari daftar struktur? Foto dan jabatan terkait akan dihapus."
@@ -544,6 +561,25 @@ export default function PengurusAdmin() {
         cancelText="Batal"
         variant="danger"
         loading={deleting}
+        errorMessage={deleteError}
+      />
+
+      {/* Modal Konfirmasi Reset */}
+      <ConfirmModal
+        isOpen={showResetConfirm}
+        onClose={() => {
+          if (resetting) return;
+          setShowResetConfirm(false);
+          setResetError("");
+        }}
+        onConfirm={handleConfirmResetData}
+        title="Reset Data Pengurus ke Awal?"
+        message="Seluruh perubahan daftar pengurus saat ini akan dikembalikan ke susunan awal default. Lanjutkan?"
+        confirmText={resetting ? "Mereset..." : "Ya, Reset Data"}
+        cancelText="Batal"
+        variant="warning"
+        loading={resetting}
+        errorMessage={resetError}
       />
     </div>
   );

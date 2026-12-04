@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   Mail,
   Phone,
@@ -15,22 +15,21 @@ import {
   getMuzakkiDashboard,
   updateMuzakkiProfile,
 } from "../../services/muzakkiPortalService";
+import { getFriendlyErrorMessage } from "../../services/apiClient";
+import { getStoredJson } from "../../utils/storage";
+import { useToast } from "../../contexts/ToastContext";
+import ErrorBanner from "../../components/common/ErrorBanner";
 
 export default function ProfilSaya() {
+  const toast = useToast();
   const [isEditing, setIsEditing] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState({ type: "", message: "" });
   const [stats, setStats] = useState({ registeredSince: "-", paymentCount: 0 });
 
-  const [user, setUser] = useState(() => {
-    const stored = localStorage.getItem("muzakki_user");
-
-    try {
-      return stored ? JSON.parse(stored) : {};
-    } catch {
-      return {};
-    }
-  });
+  const [user, setUser] = useState(() => getStoredJson("muzakki_user", {}) || {});
 
   const [formData, setFormData] = useState({
     name: user.name || "",
@@ -41,56 +40,84 @@ export default function ProfilSaya() {
     study_program: user.study_program || "",
   });
 
-  useEffect(() => {
-    let active = true;
-    async function loadProfile() {
-      try {
-        const [profRes, dashRes] = await Promise.all([
-          getMuzakkiProfile().catch(() => null),
-          getMuzakkiDashboard().catch(() => null),
-        ]);
-        if (!active) return;
+  const loadProfile = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
+    try {
+      const [profRes, dashRes] = await Promise.all([
+        getMuzakkiProfile(),
+        getMuzakkiDashboard().catch(() => null),
+      ]);
 
-        const stored = JSON.parse(localStorage.getItem("muzakki_user") || "{}");
-        setUser(stored);
-        setFormData({
-          name: stored.name || "",
-          email: stored.email || "",
-          phone: stored.phone || "",
-          nip: stored.nip || "",
-          faculty: stored.faculty || "",
-          study_program: stored.study_program || "",
-        });
+      const freshUser =
+        profRes?.mappedUser || getStoredJson("muzakki_user", {}) || {};
+      setUser(freshUser);
+      setFormData({
+        name: freshUser.name || "",
+        email: freshUser.email || "",
+        phone: freshUser.phone || "",
+        nip: freshUser.nip || "",
+        faculty: freshUser.faculty || "",
+        study_program: freshUser.study_program || "",
+      });
 
-        const createdAt = profRes?.muzakki?.created_at || stored.created_at;
-        const regText = createdAt
-          ? new Date(createdAt).toLocaleDateString("id-ID", { month: "short", year: "numeric" })
-          : "-";
-        const payCount = dashRes?.data?.stats?.jumlah_pembayaran ?? 0;
-        setStats({ registeredSince: regText, paymentCount: payCount });
-      } catch (err) {
-        console.error("Gagal memuat profil muzakki:", err);
-      }
+      const createdAt = profRes?.muzakki?.created_at || freshUser.created_at;
+      const regText = createdAt
+        ? new Date(createdAt).toLocaleDateString("id-ID", {
+            month: "short",
+            year: "numeric",
+          })
+        : "-";
+      const payCount = dashRes?.data?.stats?.jumlah_pembayaran ?? 0;
+      setStats({ registeredSince: regText, paymentCount: payCount });
+    } catch (err) {
+      setLoadError(
+        getFriendlyErrorMessage(err, "Gagal memuat data profil muzakki.")
+      );
+    } finally {
+      setLoading(false);
     }
-    loadProfile();
-    return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    loadProfile();
+  }, [loadProfile]);
+
   const handleSave = async () => {
-    setSaving(true);
     setFeedback({ type: "", message: "" });
+
+    if (!formData.name.trim()) {
+      setFeedback({ type: "error", message: "Nama lengkap wajib diisi." });
+      return;
+    }
+    if (
+      !formData.email.trim() ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())
+    ) {
+      setFeedback({
+        type: "error",
+        message: "Alamat email wajib diisi dengan format yang valid.",
+      });
+      return;
+    }
+
+    setSaving(true);
     try {
       const res = await updateMuzakkiProfile({
-        name: formData.name,
-        email: formData.email,
-        no_hp: formData.phone,
+        name: formData.name.trim(),
+        email: formData.email.trim(),
+        no_hp: formData.phone.trim(),
       });
       const updatedUser = res.mappedUser || { ...user, ...formData };
       setUser(updatedUser);
       setIsEditing(false);
-      setFeedback({ type: "success", message: res.message || "Profil berhasil diperbarui." });
+      const msg = res.message || "Profil berhasil diperbarui.";
+      setFeedback({ type: "success", message: msg });
+      toast.success(msg);
     } catch (err) {
-      setFeedback({ type: "error", message: err.message || "Gagal memperbarui profil." });
+      const msg = getFriendlyErrorMessage(err, "Gagal memperbarui profil.");
+      setFeedback({ type: "error", message: msg });
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
@@ -105,18 +132,26 @@ export default function ProfilSaya() {
       faculty: user.faculty || "",
       study_program: user.study_program || "",
     });
-
+    setFeedback({ type: "", message: "" });
     setIsEditing(false);
   };
 
-  const initial =
-    user.name?.charAt(0)?.toUpperCase() || "M";
+  const initial = user.name?.charAt(0)?.toUpperCase() || "M";
 
   return (
     <div className="p-4 sm:p-6 space-y-5">
+      {loadError && (
+        <ErrorBanner
+          title="Gagal Memuat Profil Terbaru"
+          message={loadError}
+          onRetry={loadProfile}
+          retrying={loading}
+        />
+      )}
 
       {feedback.message && (
         <div
+          role={feedback.type === "error" ? "alert" : "status"}
           className={`rounded-xl border px-4 py-3 text-sm ${
             feedback.type === "error"
               ? "border-red-200 bg-red-50 text-red-700"
@@ -127,24 +162,17 @@ export default function ProfilSaya() {
         </div>
       )}
 
-      {/* =====================================================
-          PROFILE CARD
-      ===================================================== */}
+      {/* PROFILE CARD */}
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm">
-
-        {/* Top Section */}
         <div className="p-4 sm:p-5 border-b border-gray-200">
           <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-
-            {/* Avatar */}
             <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center text-white text-2xl sm:text-3xl font-bold shrink-0">
               {initial}
             </div>
 
-            {/* Name */}
             <div className="flex-1 min-w-0">
               <p className="text-xs text-gray-500 mb-1">
-                Profil Muzakki
+                Profil Muzakki {loading && "· Menyinkronkan..."}
               </p>
 
               <h2 className="text-lg sm:text-xl font-bold text-gray-900 truncate">
@@ -152,27 +180,32 @@ export default function ProfilSaya() {
               </h2>
 
               <p className="text-sm text-gray-500 mt-1">
-                {user.study_program || user.faculty || "Muzakki UPZ UNSIL"}
+                {user.study_program && user.study_program !== "-"
+                  ? user.study_program
+                  : user.faculty || "Muzakki UPZ UNSIL"}
               </p>
             </div>
 
-            {/* Action */}
             {!isEditing ? (
               <button
                 type="button"
-                onClick={() => setIsEditing(true)}
-                className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-600 text-white text-sm font-medium rounded-lg hover:bg-emerald-700 transition"
+                disabled={loading}
+                onClick={() => {
+                  setFeedback({ type: "", message: "" });
+                  setIsEditing(true);
+                }}
+                className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-600 text-white text-sm font-medium rounded-lg hover:bg-emerald-700 disabled:opacity-60 transition"
               >
                 <Edit2 size={16} />
                 Edit Profil
               </button>
             ) : (
               <div className="flex gap-2 w-full sm:w-auto">
-
                 <button
                   type="button"
+                  disabled={saving}
                   onClick={handleCancel}
-                  className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2.5 border border-gray-300 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50 transition"
+                  className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2.5 border border-gray-300 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50 disabled:opacity-60 transition"
                 >
                   <X size={16} />
                   Batal
@@ -187,20 +220,14 @@ export default function ProfilSaya() {
                   <Save size={16} />
                   {saving ? "Menyimpan..." : "Simpan"}
                 </button>
-
               </div>
             )}
-
           </div>
         </div>
 
-        {/* =====================================================
-            INFORMATION
-        ===================================================== */}
+        {/* INFORMATION */}
         <div className="p-4 sm:p-5">
-
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-
             {/* Nama */}
             <div>
               <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5">
@@ -211,24 +238,16 @@ export default function ProfilSaya() {
                 <input
                   type="text"
                   value={formData.name}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      name: e.target.value,
-                    })
-                  }
+                  onChange={(e) => {
+                    setFormData({ ...formData, name: e.target.value });
+                    if (feedback.message) setFeedback({ type: "", message: "" });
+                  }}
                   className="w-full px-3.5 py-2.5 text-sm border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
                 />
               ) : (
                 <div className="flex items-center gap-2 min-h-[40px]">
-                  <UserRound
-                    size={16}
-                    className="text-gray-400 shrink-0"
-                  />
-
-                  <p className="text-sm text-gray-900">
-                    {user.name || "-"}
-                  </p>
+                  <UserRound size={16} className="text-gray-400 shrink-0" />
+                  <p className="text-sm text-gray-900">{user.name || "-"}</p>
                 </div>
               )}
             </div>
@@ -238,11 +257,8 @@ export default function ProfilSaya() {
               <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5">
                 NIP
               </label>
-
               <div className="flex items-center min-h-[40px]">
-                <p className="text-sm text-gray-900">
-                  {user.nip || "-"}
-                </p>
+                <p className="text-sm text-gray-900">{user.nip || "-"}</p>
               </div>
             </div>
 
@@ -256,21 +272,15 @@ export default function ProfilSaya() {
                 <input
                   type="email"
                   value={formData.email}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      email: e.target.value,
-                    })
-                  }
+                  onChange={(e) => {
+                    setFormData({ ...formData, email: e.target.value });
+                    if (feedback.message) setFeedback({ type: "", message: "" });
+                  }}
                   className="w-full px-3.5 py-2.5 text-sm border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
                 />
               ) : (
                 <div className="flex items-center gap-2 min-h-[40px]">
-                  <Mail
-                    size={16}
-                    className="text-gray-400 shrink-0"
-                  />
-
+                  <Mail size={16} className="text-gray-400 shrink-0" />
                   <p className="text-sm text-gray-900 break-all">
                     {user.email || "-"}
                   </p>
@@ -288,24 +298,16 @@ export default function ProfilSaya() {
                 <input
                   type="tel"
                   value={formData.phone}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      phone: e.target.value,
-                    })
-                  }
+                  onChange={(e) => {
+                    setFormData({ ...formData, phone: e.target.value });
+                    if (feedback.message) setFeedback({ type: "", message: "" });
+                  }}
                   className="w-full px-3.5 py-2.5 text-sm border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
                 />
               ) : (
                 <div className="flex items-center gap-2 min-h-[40px]">
-                  <Phone
-                    size={16}
-                    className="text-gray-400 shrink-0"
-                  />
-
-                  <p className="text-sm text-gray-900">
-                    {user.phone || "-"}
-                  </p>
+                  <Phone size={16} className="text-gray-400 shrink-0" />
+                  <p className="text-sm text-gray-900">{user.phone || "-"}</p>
                 </div>
               )}
             </div>
@@ -313,109 +315,68 @@ export default function ProfilSaya() {
             {/* Fakultas */}
             <div>
               <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5">
-                Fakultas
+                Fakultas / Unit
               </label>
-
               <div className="flex items-center gap-2 min-h-[40px]">
-                <Briefcase
-                  size={16}
-                  className="text-gray-400 shrink-0"
-                />
-
-                <p className="text-sm text-gray-900">
-                  {user.faculty || "-"}
-                </p>
+                <Briefcase size={16} className="text-gray-400 shrink-0" />
+                <p className="text-sm text-gray-900">{user.faculty || "-"}</p>
               </div>
             </div>
 
             {/* Program Studi */}
             <div>
               <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5">
-                Program Studi
+                Program Studi / Sub-unit
               </label>
-
               <div className="flex items-center gap-2 min-h-[40px]">
-                <MapPin
-                  size={16}
-                  className="text-gray-400 shrink-0"
-                />
-
+                <MapPin size={16} className="text-gray-400 shrink-0" />
                 <p className="text-sm text-gray-900">
                   {user.study_program || "-"}
                 </p>
               </div>
             </div>
-
           </div>
         </div>
       </div>
 
-      {/* =====================================================
-          STATUS MUZAKKI
-      ===================================================== */}
+      {/* STATUS MUZAKKI */}
       <div className="bg-gradient-to-r from-emerald-50 to-teal-50 rounded-xl border border-emerald-200 p-4 sm:p-5">
-
         <div className="flex items-center gap-2 mb-4">
           <div className="w-8 h-8 rounded-lg bg-white flex items-center justify-center">
-            <ShieldCheck
-              size={17}
-              className="text-emerald-600"
-            />
+            <ShieldCheck size={17} className="text-emerald-600" />
           </div>
-
           <div>
             <h3 className="text-sm sm:text-base font-semibold text-gray-900">
               Status Muzakki
             </h3>
-
-            <p className="text-xs text-gray-500">
-              Informasi status akun Anda
-            </p>
+            <p className="text-xs text-gray-500">Informasi status akun Anda</p>
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-
-          {/* Status Akun */}
           <div className="bg-white rounded-lg border border-gray-100 p-3.5">
-            <p className="text-xs text-gray-500">
-              Status Akun
-            </p>
-
+            <p className="text-xs text-gray-500">Status Akun</p>
             <div className="flex items-center gap-2 mt-1.5">
               <span className="w-2 h-2 rounded-full bg-emerald-500" />
-
-              <p className="text-base font-bold text-emerald-600">
-                Aktif
-              </p>
+              <p className="text-base font-bold text-emerald-600">Aktif</p>
             </div>
           </div>
 
-          {/* Terdaftar */}
           <div className="bg-white rounded-lg border border-gray-100 p-3.5">
-            <p className="text-xs text-gray-500">
-              Terdaftar Sejak
-            </p>
-
+            <p className="text-xs text-gray-500">Terdaftar Sejak</p>
             <p className="text-base font-bold text-gray-900 mt-1.5">
-              {stats.registeredSince}
+              {loading ? "..." : stats.registeredSince}
             </p>
           </div>
 
-          {/* Pembayaran */}
           <div className="bg-white rounded-lg border border-gray-100 p-3.5">
-            <p className="text-xs text-gray-500">
-              Total Pembayaran
-            </p>
-
+            <p className="text-xs text-gray-500">Total Pembayaran</p>
             <p className="text-base font-bold text-gray-900 mt-1.5">
-              {stats.paymentCount} kali
+              {loading ? "..." : `${stats.paymentCount} kali`}
             </p>
           </div>
-
         </div>
       </div>
-
     </div>
   );
 }

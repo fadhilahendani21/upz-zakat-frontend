@@ -21,6 +21,8 @@ import {
 
 import logoUpz from "../assets/img/logo-upz.png";
 import Footer from "../components/common/Footer";
+import { logoutMuzakki } from "../services/muzakkiPortalService";
+import { getStoredJson, setStoredJson } from "../utils/storage";
 
 const menuItems = [
   {
@@ -127,9 +129,7 @@ export default function MuzakkiLayout() {
   const notifRef = useRef(null);
   const profileRef = useRef(null);
 
-  const user = JSON.parse(
-    localStorage.getItem("muzakki_user") || "{}"
-  );
+  const user = getStoredJson("muzakki_user", {}) || {};
 
   const currentPage =
     pageTitles[location.pathname] ||
@@ -144,48 +144,27 @@ export default function MuzakkiLayout() {
   const userInitial =
     userName.charAt(0).toUpperCase();
 
-  // ================= NOTIFIKASI MUZAKKI =================
+  // ================= NOTIFIKASI MUZAKKI (hanya aktivitas nyata, tanpa dummy) =================
   const [notifications, setNotifications] = useState(() => {
-    try {
-      const saved = localStorage.getItem("muzakki_notifs");
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return [
-      {
-        id: "muz-notif-1",
-        title: "Zakat Berhasil Dicatat",
-        desc: "Pembayaran zakat Anda telah terverifikasi dan tercatat ke pembukuan resmi UPZ UNSIL.",
-        time: "Baru saja",
-        unread: true,
-        link: "/muzakki/riwayat",
-      },
-      {
-        id: "muz-notif-2",
-        title: "Kartu NPWZ Siap Diunduh",
-        desc: "Nomor Pokok Wajib Zakat Anda telah aktif. Anda dapat mengunduh kartu NPWZ digital.",
-        time: "Kemarin",
-        unread: true,
-        link: "/muzakki/npwz",
-      },
-      {
-        id: "muz-notif-3",
-        title: "Laporan Penyaluran ZIS",
-        desc: "Laporan transparansi distribusi dana ZIS periode terbaru telah dapat dilihat.",
-        time: "3 hari lalu",
-        unread: false,
-        link: "/muzakki/laporan",
-      },
-    ];
+    const saved = getStoredJson("muzakki_notifs", []);
+    return Array.isArray(saved) ? saved : [];
   });
+
+  useEffect(() => {
+    const syncNotifs = () => {
+      const saved = getStoredJson("muzakki_notifs", []);
+      setNotifications(Array.isArray(saved) ? saved : []);
+    };
+    window.addEventListener("muzakki_notifs_updated", syncNotifs);
+    return () => window.removeEventListener("muzakki_notifs_updated", syncNotifs);
+  }, []);
 
   const unreadCount = notifications.filter((n) => n.unread).length;
 
   const handleMarkAllRead = () => {
     const updated = notifications.map((n) => ({ ...n, unread: false }));
     setNotifications(updated);
-    try {
-      localStorage.setItem("muzakki_notifs", JSON.stringify(updated));
-    } catch {}
+    setStoredJson("muzakki_notifs", updated);
   };
 
   const handleNotifClick = (notif) => {
@@ -193,9 +172,7 @@ export default function MuzakkiLayout() {
       n.id === notif.id ? { ...n, unread: false } : n
     );
     setNotifications(updated);
-    try {
-      localStorage.setItem("muzakki_notifs", JSON.stringify(updated));
-    } catch {}
+    setStoredJson("muzakki_notifs", updated);
     setOpenDropdown(null);
     if (notif.link) {
       navigate(notif.link);
@@ -224,10 +201,8 @@ export default function MuzakkiLayout() {
 
   // ================= LOGOUT =================
 
-  const handleLogout = () => {
-    localStorage.removeItem("muzakki_token");
-    localStorage.removeItem("muzakki_user");
-
+  const handleLogout = async () => {
+    await logoutMuzakki();
     navigate("/muzakki/masuk");
   };
 

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
 import {
   UserRound,
@@ -8,11 +8,12 @@ import {
   CheckCircle2,
   Search,
   RefreshCw,
-  AlertCircle,
   Building2,
   Calendar,
 } from "lucide-react";
 import { getPublicMuzakki } from "../services/muzakkiService";
+import { getFriendlyErrorMessage } from "../services/apiClient";
+import ErrorBanner from "../components/common/ErrorBanner";
 
 export default function DaftarMuzakkiPage() {
   const [muzakkiList, setMuzakkiList] = useState([]);
@@ -24,38 +25,35 @@ export default function DaftarMuzakkiPage() {
   const [page, setPage] = useState(1);
   const perPage = 10;
 
-  useEffect(() => {
-    let isMounted = true;
-    async function loadData() {
-      setLoading(true);
-      setError("");
-      try {
-        const res = await getPublicMuzakki({
-          search,
-          kategori: activeKategori !== "semua" ? activeKategori : "",
-        });
-        if (isMounted) {
-          setMuzakkiList(res.data || []);
-          if (res.stats) {
-            setStats(res.stats);
-          }
-          setPage(1);
-        }
-      } catch (err) {
-        if (isMounted) {
-          setError(err.message || "Gagal memuat data muzakki dari server.");
-        }
-      } finally {
-        if (isMounted) setLoading(false);
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const res = await getPublicMuzakki({
+        search,
+        kategori: activeKategori !== "semua" ? activeKategori : "",
+      });
+      setMuzakkiList(res.data || []);
+      if (res.stats) {
+        setStats(res.stats);
       }
+      setPage(1);
+    } catch (err) {
+      setMuzakkiList([]);
+      setError(
+        getFriendlyErrorMessage(err, "Gagal memuat data muzakki dari server.")
+      );
+    } finally {
+      setLoading(false);
     }
-
-    const timer = setTimeout(loadData, 250);
-    return () => {
-      isMounted = false;
-      clearTimeout(timer);
-    };
   }, [search, activeKategori]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadData();
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [loadData]);
 
   // Client-side pagination for smooth UI
   const totalItems = muzakkiList.length;
@@ -217,7 +215,7 @@ export default function DaftarMuzakkiPage() {
                   <UsersRound size={16} />
                 </div>
                 <p className="mt-2 text-xl font-bold text-[#08734f]">
-                  {loading ? "..." : stats.total}
+                  {loading ? "..." : error ? "—" : stats.total}
                 </p>
                 <p className="mt-0.5 text-[11px] text-gray-500">
                   Total Muzakki Terdaftar
@@ -230,7 +228,7 @@ export default function DaftarMuzakkiPage() {
                   <UserRound size={16} />
                 </div>
                 <p className="mt-2 text-xl font-bold text-[#08734f]">
-                  {loading ? "..." : stats.umum}
+                  {loading ? "..." : error ? "—" : stats.umum}
                 </p>
                 <p className="mt-0.5 text-[11px] text-gray-500">
                   Muzakki Umum
@@ -243,7 +241,7 @@ export default function DaftarMuzakkiPage() {
                   <GraduationCap size={16} />
                 </div>
                 <p className="mt-2 text-xl font-bold text-[#08734f]">
-                  {loading ? "..." : stats.dosen_staf}
+                  {loading ? "..." : error ? "—" : stats.dosen_staf}
                 </p>
                 <p className="mt-0.5 text-[11px] text-gray-500">
                   Dosen &amp; Staf UNSIL
@@ -337,15 +335,17 @@ export default function DaftarMuzakkiPage() {
               </div>
 
               {/* ERROR STATE */}
-              {error && (
-                <div className="flex items-center gap-3 p-6 text-xs text-red-600 bg-red-50/50">
-                  <AlertCircle size={18} className="shrink-0" />
-                  <span>{error}</span>
+              {error ? (
+                <div className="p-5">
+                  <ErrorBanner
+                    title="Gagal Memuat Daftar Muzakki"
+                    message={error}
+                    onRetry={loadData}
+                    retrying={loading}
+                  />
                 </div>
-              )}
-
-              {/* TABLE */}
-              <div className="overflow-x-auto">
+              ) : (
+                <div className="overflow-x-auto">
 
                 <table className="w-full min-w-[620px] text-left">
 
@@ -450,9 +450,10 @@ export default function DaftarMuzakkiPage() {
                 </table>
 
               </div>
+              )}
 
               {/* PAGINATION */}
-              {!loading && totalPages > 1 && (
+              {!loading && !error && totalPages > 1 && (
                 <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
                   <span>
                     Halaman {page} dari {totalPages}

@@ -1,117 +1,90 @@
-const API_URL = import.meta.env.VITE_API_URL;
-
-function authHeaders() {
-  const token = localStorage.getItem("token");
-  return {
-    "Content-Type": "application/json",
-    Accept: "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
-}
-
-async function request(method, path, body) {
-  if (!API_URL) {
-    throw new Error("API URL belum dikonfigurasi.");
-  }
-
-  const res = await fetch(`${API_URL}${path}`, {
-    method,
-    headers: authHeaders(),
-    ...(body ? { body: JSON.stringify(body) } : {}),
-  });
-
-  if (res.status === 401) {
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
-    window.location.href = "/masuk";
-    throw new Error("Sesi habis. Silakan login kembali.");
-  }
-
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(json?.message ?? "Terjadi kesalahan pada server.");
-  return json;
-}
+import { apiRequest } from "./apiClient";
+import { getStoredJson, setStoredJson } from "../utils/storage";
 
 /**
- * Mengambil semua pengaturan publik (beranda, kontak, footer) dari backend
+ * Mengambil semua pengaturan publik (beranda, kontak, footer) dari backend (tanpa auth).
  */
-export async function getPublicPengaturanAll() {
+export async function getPublicPengaturanAll({ throwOnError = false } = {}) {
   try {
-    const json = await request("GET", "/public/pengaturan");
+    const json = await apiRequest("/public/pengaturan", {
+      auth: "none",
+      redirectOn401: false,
+      fallbackError: "Gagal memuat pengaturan halaman publik.",
+    });
     if (json?.data) {
       if (json.data.beranda) {
-        localStorage.setItem("upz_beranda_settings", JSON.stringify(json.data.beranda));
+        setStoredJson("upz_beranda_settings", json.data.beranda);
       }
       if (json.data.kontak) {
-        localStorage.setItem("upz_kontak_settings", JSON.stringify(json.data.kontak));
+        setStoredJson("upz_kontak_settings", json.data.kontak);
       }
       if (json.data.footer) {
-        localStorage.setItem("upz_footer_settings", JSON.stringify(json.data.footer));
+        setStoredJson("upz_footer_settings", json.data.footer);
       }
       return json.data;
     }
+    return { beranda: null, kontak: null, footer: null };
   } catch (err) {
-    console.warn("Gagal memuat pengaturan publik dari backend, menggunakan cache:", err);
+    if (throwOnError) throw err;
+    return {
+      beranda: getStoredJson("upz_beranda_settings", null),
+      kontak: getStoredJson("upz_kontak_settings", null),
+      footer: getStoredJson("upz_footer_settings", null),
+    };
   }
-
-  return {
-    beranda: JSON.parse(localStorage.getItem("upz_beranda_settings") || "null"),
-    kontak: JSON.parse(localStorage.getItem("upz_kontak_settings") || "null"),
-    footer: JSON.parse(localStorage.getItem("upz_footer_settings") || "null"),
-  };
 }
 
 /**
- * Mengambil konfigurasi spesifik dari endpoint publik
- * @param {'beranda'|'kontak'|'footer'|string} key
+ * Mengambil konfigurasi spesifik dari endpoint publik (tanpa auth).
  */
-export async function getPublicPengaturan(key) {
+export async function getPublicPengaturan(key, { throwOnError = false } = {}) {
   try {
-    const json = await request("GET", `/public/pengaturan/${key}`);
+    const json = await apiRequest(`/public/pengaturan/${encodeURIComponent(key)}`, {
+      auth: "none",
+      redirectOn401: false,
+      fallbackError: `Gagal memuat pengaturan ${key}.`,
+    });
     if (json?.data) {
-      localStorage.setItem(`upz_${key}_settings`, JSON.stringify(json.data));
+      setStoredJson(`upz_${key}_settings`, json.data);
       return json.data;
     }
+    return null;
   } catch (err) {
-    console.warn(`Gagal memuat pengaturan '${key}' dari backend:`, err);
+    if (throwOnError) throw err;
+    return getStoredJson(`upz_${key}_settings`, null);
   }
-
-  const cached = localStorage.getItem(`upz_${key}_settings`);
-  return cached ? JSON.parse(cached) : null;
 }
 
 /**
- * Mengambil konfigurasi untuk Admin Dashboard
- * @param {string} key
+ * Mengambil konfigurasi untuk Admin Dashboard — selalu lempar error bila gagal
+ * agar admin tidak secara diam-diam mengedit cache usang.
  */
 export async function getPengaturanAdmin(key) {
-  try {
-    const json = await request("GET", `/pengaturan/${key}`);
-    if (json?.data) {
-      localStorage.setItem(`upz_${key}_settings`, JSON.stringify(json.data));
-      return json.data;
-    }
-  } catch (err) {
-    console.warn(`Fallback cache untuk pengaturan admin '${key}':`, err);
+  const json = await apiRequest(`/pengaturan/${encodeURIComponent(key)}`, {
+    auth: "staff",
+    fallbackError: `Gagal memuat pengaturan ${key} dari server.`,
+  });
+  if (json?.data) {
+    setStoredJson(`upz_${key}_settings`, json.data);
+    return json.data;
   }
-
-  const cached = localStorage.getItem(`upz_${key}_settings`);
-  return cached ? JSON.parse(cached) : null;
+  return null;
 }
 
 /**
- * Menyimpan konfigurasi dari Admin Dashboard ke Backend Database
- * @param {string} key
- * @param {object} value
+ * Menyimpan konfigurasi dari Admin Dashboard ke Backend Database.
  */
 export async function savePengaturanAdmin(key, value) {
-  const json = await request("POST", `/pengaturan/${key}`, { value });
+  const json = await apiRequest(`/pengaturan/${encodeURIComponent(key)}`, {
+    method: "POST",
+    body: { value },
+    auth: "staff",
+    fallbackError: `Gagal menyimpan pengaturan ${key}.`,
+  });
 
-  // Update cache lokal
   const savedData = json?.data || value;
-  localStorage.setItem(`upz_${key}_settings`, JSON.stringify(savedData));
+  setStoredJson(`upz_${key}_settings`, savedData);
 
-  // Trigger event realtime untuk UI yang sedang terbuka
   window.dispatchEvent(
     new CustomEvent(`upz_${key}_updated`, { detail: savedData })
   );

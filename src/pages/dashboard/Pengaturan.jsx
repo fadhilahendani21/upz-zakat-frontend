@@ -13,12 +13,12 @@ import {
   CheckCircle2,
   AlertCircle,
   Sparkles,
-  Info,
   Plus,
   X,
 } from "lucide-react";
 import Card from "../../components/common/Card";
 import Button from "../../components/common/Button";
+import ErrorBanner from "../../components/common/ErrorBanner";
 import { inputCls } from "../../components/dashboard/ui";
 import { formatRupiah } from "../../utils/formatRupiah";
 import {
@@ -31,6 +31,7 @@ import {
 } from "../../services/settingService";
 import { NumericFormat } from "react-number-format";
 import ConfirmModal from "../../components/common/ConfirmModal";
+import { useToast } from "../../contexts/ToastContext";
 
 const BANK_LIST = [
   "Bank Syariah Indonesia (BSI)",
@@ -106,10 +107,14 @@ function BankSelect({ value, onChange, placeholder }) {
 }
 
 export default function Pengaturan() {
+  const toast = useToast();
   const [activeTab, setActiveTab] = useState("profil");
   const [settings, setSettings] = useState(getSettings());
   const [saving, setSaving] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [resetError, setResetError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
@@ -117,9 +122,22 @@ export default function Pengaturan() {
   const [newAsnaf, setNewAsnaf] = useState("");
   const [newJenisDana, setNewJenisDana] = useState("");
 
+  const syncRemote = async () => {
+    setLoadError("");
+    try {
+      const remote = await fetchRemoteSettings(true);
+      if (remote) setSettings(remote);
+    } catch (err) {
+      setLoadError(
+        err?.message ||
+          "Gagal menyinkronkan pengaturan terbaru dari server. Menampilkan salinan lokal."
+      );
+    }
+  };
+
   useEffect(() => {
     setSettings(getSettings());
-    fetchRemoteSettings(true).then(setSettings).catch(() => {});
+    syncRemote();
   }, []);
 
   async function handleSaveAll(e) {
@@ -130,10 +148,13 @@ export default function Pengaturan() {
 
     try {
       await saveSettings(settings);
-      setSuccessMsg("Semua perubahan pengaturan sistem berhasil disimpan dan diterapkan!");
-      setTimeout(() => setSuccessMsg(""), 4000);
+      const msg = "Semua perubahan pengaturan sistem berhasil disimpan dan diterapkan.";
+      setSuccessMsg(msg);
+      toast.success(msg);
     } catch (err) {
-      setErrorMsg(err.message || "Gagal menyimpan pengaturan.");
+      const msg = err?.message || "Gagal menyimpan pengaturan.";
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
@@ -141,18 +162,30 @@ export default function Pengaturan() {
 
   async function handleConfirmReset() {
     setSaving(true);
+    setResetError("");
     setErrorMsg("");
     try {
       const def = await resetSettings();
       setSettings(def);
       setShowResetConfirm(false);
-      setSuccessMsg("Pengaturan telah dikembalikan ke nilai default pabrik.");
-      setTimeout(() => setSuccessMsg(""), 4000);
+      const msg = "Pengaturan telah dikembalikan ke nilai default bawaan.";
+      setSuccessMsg(msg);
+      toast.success(msg);
     } catch (err) {
-      setShowResetConfirm(false);
-      setErrorMsg(err.message || "Gagal mereset pengaturan.");
+      setResetError(err?.message || "Gagal mereset pengaturan.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  function handleExportBackup() {
+    try {
+      exportBackupData();
+      toast.success("Berkas backup JSON berhasil diunduh.");
+    } catch (err) {
+      const msg = err?.message || "Gagal mengunduh berkas backup.";
+      setErrorMsg(msg);
+      toast.error(msg);
     }
   }
 
@@ -160,16 +193,31 @@ export default function Pengaturan() {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    setImporting(true);
+    setSuccessMsg("");
+    setErrorMsg("");
+
     const reader = new FileReader();
+    reader.onerror = () => {
+      setImporting(false);
+      const msg = "Gagal membaca berkas backup dari perangkat Anda.";
+      setErrorMsg(msg);
+      toast.error(msg);
+    };
     reader.onload = async (event) => {
       try {
         const content = event.target?.result;
         await importBackupData(content);
         setSettings(getSettings());
-        setSuccessMsg("Restore data backup JSON berhasil! Seluruh pengaturan telah diperbarui.");
-        setTimeout(() => setSuccessMsg(""), 4000);
+        const msg = "Restore data backup JSON berhasil. Seluruh pengaturan telah diperbarui.";
+        setSuccessMsg(msg);
+        toast.success(msg);
       } catch (err) {
-        setErrorMsg(err.message || "Gagal mengunggah berkas backup.");
+        const msg = err?.message || "Gagal mengunggah berkas backup.";
+        setErrorMsg(msg);
+        toast.error(msg);
+      } finally {
+        setImporting(false);
       }
     };
     reader.readAsText(file);
@@ -308,6 +356,10 @@ export default function Pengaturan() {
       </div>
 
       {/* Alert Notifications */}
+      {loadError && (
+        <ErrorBanner message={loadError} onRetry={syncRemote} />
+      )}
+
       {successMsg && (
         <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-center gap-2.5 text-xs text-emerald-800 animate-in fade-in duration-300">
           <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
@@ -960,7 +1012,7 @@ export default function Pengaturan() {
 
               <button
                 type="button"
-                onClick={exportBackupData}
+                onClick={handleExportBackup}
                 className="w-full py-2.5 px-4 rounded-xl border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 font-semibold text-xs transition flex items-center justify-center gap-2"
               >
                 <Download size={15} />
@@ -986,13 +1038,14 @@ export default function Pengaturan() {
                 Jika sistem tidak sengaja ter-reset, pilih berkas JSON cadangan yang pernah Anda unduh untuk memulihkan seluruh pengaturan sistem secara instan.
               </p>
 
-              <label className="w-full py-2.5 px-4 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-semibold text-xs transition flex items-center justify-center gap-2 cursor-pointer text-center">
+              <label className={`w-full py-2.5 px-4 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-semibold text-xs transition flex items-center justify-center gap-2 text-center ${importing ? "opacity-60 pointer-events-none" : "cursor-pointer"}`}>
                 <Upload size={15} />
-                Unggah & Pulihkan Berkas (.json)
+                {importing ? "Memulihkan Berkas..." : "Unggah & Pulihkan Berkas (.json)"}
                 <input
                   type="file"
                   accept=".json,application/json"
                   onChange={handleImportBackup}
+                  disabled={importing}
                   className="hidden"
                 />
               </label>
@@ -1066,13 +1119,19 @@ export default function Pengaturan() {
 
       <ConfirmModal
         isOpen={showResetConfirm}
-        onClose={() => setShowResetConfirm(false)}
+        onClose={() => {
+          if (saving) return;
+          setShowResetConfirm(false);
+          setResetError("");
+        }}
         onConfirm={handleConfirmReset}
         title="Reset Pengaturan ke Default?"
         message="Apakah Anda yakin ingin mengembalikan semua konfigurasi lembaga, zakat, nisab, dan rekening ke nilai default bawaan pabrik? Tindakan ini tidak dapat dibatalkan."
-        confirmText="Ya, Reset Default"
+        confirmText={saving ? "Mereset..." : "Ya, Reset Default"}
         cancelText="Batal"
         variant="warning"
+        loading={saving}
+        errorMessage={resetError}
       />
     </div>
   );

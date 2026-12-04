@@ -13,6 +13,7 @@ import {
 import Card from "../../components/common/Card";
 import Button from "../../components/common/Button";
 import HighlightText from "../../components/common/HighlightText";
+import ErrorBanner from "../../components/common/ErrorBanner";
 import StatCard from "../../components/dashboard/StatCard";
 import ConfirmModal from "../../components/common/ConfirmModal";
 import TipTapEditor from "../../components/common/TipTapEditor";
@@ -25,8 +26,8 @@ import {
   deleteBerita,
   uploadBeritaImage,
   formatImageUrl,
-  fileToDataUrl,
 } from "../../services/beritaService";
+import { useToast } from "../../contexts/ToastContext";
 
 const KATEGORI_OPTIONS = [
   "Kegiatan",
@@ -88,9 +89,15 @@ function ModalFormBerita({ initial, onClose, onSaved }) {
   const [localPreview, setLocalPreview] = useState(null);
   const [errors, setErrors] = useState({});
 
+  useEffect(() => {
+    return () => {
+      if (localPreview) URL.revokeObjectURL(localPreview);
+    };
+  }, [localPreview]);
+
   const setField = useCallback((field, val) => {
     setForm((f) => ({ ...f, [field]: val }));
-    setErrors((e) => ({ ...e, [field]: undefined }));
+    setErrors((e) => ({ ...e, [field]: undefined, form: undefined }));
   }, []);
 
   function validate() {
@@ -107,29 +114,41 @@ function ModalFormBerita({ initial, onClose, onSaved }) {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    // Instant local preview
+    const allowed = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+    if (!allowed.includes(file.type)) {
+      setErrors((prev) => ({
+        ...prev,
+        gambar: "Format gambar harus JPG, PNG, WebP, atau GIF.",
+      }));
+      e.target.value = "";
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setErrors((prev) => ({
+        ...prev,
+        gambar: "Ukuran gambar maksimal 5MB.",
+      }));
+      e.target.value = "";
+      return;
+    }
+
     const objectUrl = URL.createObjectURL(file);
     setLocalPreview(objectUrl);
+    setErrors((prev) => ({ ...prev, gambar: undefined }));
 
     setUploadingThumb(true);
     try {
-      // 1. Try uploading to backend server
-      try {
-        const res = await uploadBeritaImage(file);
-        if (res.url) {
-          setField("gambar", res.url);
-          return;
-        }
-      } catch (uploadErr) {
-        console.warn("Backend upload failed, falling back to client-compressed data URL", uploadErr);
+      const res = await uploadBeritaImage(file);
+      if (!res?.url) {
+        throw new Error("Server tidak mengembalikan URL gambar.");
       }
-
-      // 2. Fallback: compress image and save as permanent Data URL
-      const dataUrl = await fileToDataUrl(file);
-      setField("gambar", dataUrl);
+      setField("gambar", res.url);
     } catch (err) {
-      alert("Gagal memproses thumbnail: " + err.message);
       setLocalPreview(null);
+      setErrors((prev) => ({
+        ...prev,
+        gambar: err?.message || "Gagal mengunggah gambar sampul ke server.",
+      }));
     } finally {
       setUploadingThumb(false);
       e.target.value = "";
@@ -161,9 +180,9 @@ function ModalFormBerita({ initial, onClose, onSaved }) {
       } else {
         await createBerita(payload);
       }
-      onSaved();
+      onSaved(isEdit);
     } catch (err) {
-      setErrors({ form: err.message || "Gagal menyimpan berita." });
+      setErrors({ form: err?.message || "Gagal menyimpan berita." });
     } finally {
       setLoading(false);
     }
@@ -337,6 +356,9 @@ function ModalFormBerita({ initial, onClose, onSaved }) {
                 <p className="text-[11px] text-gray-400">
                   Format disarankan: JPG, PNG, atau WebP (Maksimal 5MB).
                 </p>
+                {errors.gambar && (
+                  <p className="text-xs text-red-600">{errors.gambar}</p>
+                )}
               </div>
             </div>
           </div>
@@ -534,10 +556,13 @@ function ModalPreviewBerita({ berita, onClose, onEdit, onDelete }) {
 
 // ── Main Page Component ───────────────────────────────────────────────────────
 export default function BeritaAdmin() {
+  const toast = useToast();
   const [data, setData] = useState([]);
   const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0 });
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   const [search, setSearch] = useState("");
   const [kategori, setKategori] = useState("");
@@ -555,6 +580,7 @@ export default function BeritaAdmin() {
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setLoadError("");
     try {
       const res = await getBerita({
         search,
@@ -566,25 +592,29 @@ export default function BeritaAdmin() {
       setData(res.data || []);
       setMeta(res.meta || { current_page: 1, last_page: 1, total: 0 });
     } catch (err) {
-      console.error("Gagal memuat berita:", err);
+      setData([]);
+      setLoadError(err?.message || "Gagal memuat data berita.");
     } finally {
       setLoading(false);
     }
   }, [search, kategori, status, page]);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    const t = setTimeout(fetchData, search ? 350 : 0);
+    return () => clearTimeout(t);
+  }, [fetchData, search]);
 
   const handleDelete = async () => {
     if (!confirmDelete.item?.id) return;
     setIsDeleting(true);
+    setDeleteError("");
     try {
       await deleteBerita(confirmDelete.item.id);
       setConfirmDelete({ open: false, item: null });
+      toast.success("Berita berhasil dihapus.");
       fetchData();
     } catch (err) {
-      alert("Gagal menghapus berita: " + err.message);
+      setDeleteError(err?.message || "Gagal menghapus berita.");
     } finally {
       setIsDeleting(false);
     }
@@ -613,25 +643,29 @@ export default function BeritaAdmin() {
         <StatCard
           icon={Newspaper}
           label="Total Berita"
-          value={meta.total || data.length || 0}
+          value={loadError ? "—" : (meta.total || data.length || 0)}
           color="brand"
           loading={loading}
         />
         <StatCard
           icon={CheckCircle2}
           label="Dipublikasikan"
-          value={totalPublished}
+          value={loadError ? "—" : totalPublished}
           color="emerald"
           loading={loading}
         />
         <StatCard
           icon={FileText}
           label="Draf"
-          value={totalDraft}
+          value={loadError ? "—" : totalDraft}
           color="amber"
           loading={loading}
         />
       </div>
+
+      {loadError && (
+        <ErrorBanner message={loadError} onRetry={fetchData} />
+      )}
 
       {/* Main Table Card */}
       <Card className="!p-0 overflow-hidden">
@@ -695,6 +729,12 @@ export default function BeritaAdmin() {
                   <td colSpan={5} className="px-5 py-12 text-center">
                     <div className="w-7 h-7 border-2 border-gray-200 border-t-brand-500 rounded-full animate-spin mx-auto" />
                     <p className="text-gray-400 text-sm mt-3">Memuat data berita...</p>
+                  </td>
+                </tr>
+              ) : loadError ? (
+                <tr>
+                  <td colSpan={5} className="px-5 py-10 text-center text-sm text-gray-500">
+                    Data berita tidak dapat dimuat. Klik <strong>Coba Lagi</strong> di atas.
                   </td>
                 </tr>
               ) : data.length === 0 ? (
@@ -804,8 +844,11 @@ export default function BeritaAdmin() {
         <ModalFormBerita
           initial={editingItem}
           onClose={() => setModalFormOpen(false)}
-          onSaved={() => {
+          onSaved={(wasEdit) => {
             setModalFormOpen(false);
+            toast.success(
+              wasEdit ? "Berita berhasil diperbarui." : "Berita berhasil ditambahkan."
+            );
             fetchData();
           }}
         />
@@ -821,6 +864,7 @@ export default function BeritaAdmin() {
             setModalFormOpen(true);
           }}
           onDelete={(item) => {
+            setDeleteError("");
             setConfirmDelete({
               open: true,
               item,
@@ -832,7 +876,11 @@ export default function BeritaAdmin() {
       {/* Confirm Delete Modal */}
       <ConfirmModal
         isOpen={confirmDelete.open}
-        onClose={() => setConfirmDelete({ open: false, item: null })}
+        onClose={() => {
+          if (isDeleting) return;
+          setConfirmDelete({ open: false, item: null });
+          setDeleteError("");
+        }}
         onConfirm={handleDelete}
         title="Hapus Berita?"
         message={
@@ -846,6 +894,7 @@ export default function BeritaAdmin() {
         cancelText="Batal"
         variant="danger"
         loading={isDeleting}
+        errorMessage={deleteError}
       />
     </div>
   );

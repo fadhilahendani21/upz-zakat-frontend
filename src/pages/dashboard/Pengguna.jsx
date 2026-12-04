@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   User,
   Shield,
@@ -22,6 +23,7 @@ import {
 import Card from "../../components/common/Card";
 import Button from "../../components/common/Button";
 import HighlightText from "../../components/common/HighlightText";
+import ErrorBanner from "../../components/common/ErrorBanner";
 import { inputCls } from "../../components/dashboard/ui";
 import {
   getProfile,
@@ -33,6 +35,8 @@ import {
   deleteUser,
 } from "../../services/penggunaService";
 import { logout, getUser } from "../../services/authService";
+import { useUser } from "../../contexts/UserContext";
+import { useToast } from "../../contexts/ToastContext";
 import ConfirmModal from "../../components/common/ConfirmModal";
 import StatCard from "../../components/dashboard/StatCard";
 
@@ -47,10 +51,10 @@ function UserModal({ isOpen, onClose, onSaved, editData = null }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const handleNameChange = useCallback((e) => setName(e.target.value), []);
-  const handleEmailChange = useCallback((e) => setEmail(e.target.value), []);
-  const handlePasswordChange = useCallback((e) => setPassword(e.target.value), []);
-  const handleRoleChange = useCallback((e) => setRole(e.target.value), []);
+  const handleNameChange = useCallback((e) => { setName(e.target.value); setError(""); }, []);
+  const handleEmailChange = useCallback((e) => { setEmail(e.target.value); setError(""); }, []);
+  const handlePasswordChange = useCallback((e) => { setPassword(e.target.value); setError(""); }, []);
+  const handleRoleChange = useCallback((e) => { setRole(e.target.value); setError(""); }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -218,9 +222,11 @@ function RoleBadge({ role }) {
 
 // ─── Tab: Manajemen Pengguna ──────────────────────────────────────────────────
 function TabManajemenPengguna({ currentUserId }) {
+  const toast = useToast();
   const [data, setData] = useState([]);
   const [meta, setMeta] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
   const [page, setPage] = useState(1);
@@ -231,16 +237,17 @@ function TabManajemenPengguna({ currentUserId }) {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
-  const [successMsg, setSuccessMsg] = useState("");
 
   const fetchUsers = useCallback(async () => {
     setLoading(true);
+    setLoadError("");
     try {
       const res = await getAllUsers({ search, role: roleFilter, page });
       setData(res.data || []);
       setMeta(res.meta || null);
     } catch (err) {
-      console.error(err);
+      setData([]);
+      setLoadError(err?.message || "Gagal memuat daftar pengguna.");
     } finally {
       setLoading(false);
     }
@@ -249,25 +256,25 @@ function TabManajemenPengguna({ currentUserId }) {
   useEffect(() => {
     const t = setTimeout(fetchUsers, search ? 400 : 0);
     return () => clearTimeout(t);
-  }, [fetchUsers]);
+  }, [fetchUsers, search]);
 
   function handleSaved() {
-    setSuccessMsg("Data pengguna berhasil disimpan.");
-    setTimeout(() => setSuccessMsg(""), 4000);
+    toast.success("Data pengguna berhasil disimpan.");
     fetchUsers();
   }
 
   async function handleDelete() {
+    if (!deleteTarget?.id) return;
     setDeleting(true);
     setDeleteError("");
     try {
+      const deletedName = deleteTarget.name;
       await deleteUser(deleteTarget.id);
-      setSuccessMsg(`Pengguna "${deleteTarget.name}" berhasil dihapus.`);
-      setTimeout(() => setSuccessMsg(""), 4000);
+      toast.success(`Pengguna "${deletedName}" berhasil dihapus.`);
       setDeleteTarget(null);
       fetchUsers();
     } catch (err) {
-      setDeleteError(err.message || "Gagal menghapus pengguna.");
+      setDeleteError(err?.message || "Gagal menghapus pengguna.");
     } finally {
       setDeleting(false);
     }
@@ -276,7 +283,7 @@ function TabManajemenPengguna({ currentUserId }) {
   return (
     <div className="space-y-4">
       {/* Stat mini */}
-      {meta && (
+      {meta && !loadError && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <StatCard icon={Users}     label="Total Pengguna" value={meta.total}          color="brand" loading={loading} />
           <StatCard icon={Crown}     label="Administrator"  value={meta.total_admin}    color="amber" loading={loading} />
@@ -284,12 +291,8 @@ function TabManajemenPengguna({ currentUserId }) {
         </div>
       )}
 
-      {/* Success */}
-      {successMsg && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-2 text-xs text-emerald-700">
-          <CheckCircle2 size={14} className="shrink-0 text-emerald-600" />
-          <span>{successMsg}</span>
-        </div>
+      {loadError && (
+        <ErrorBanner message={loadError} onRetry={fetchUsers} />
       )}
 
       {/* Toolbar */}
@@ -337,6 +340,12 @@ function TabManajemenPengguna({ currentUserId }) {
               {loading ? (
                 <tr>
                   <td colSpan={5} className="text-center py-12 text-gray-400">Memuat data...</td>
+                </tr>
+              ) : loadError ? (
+                <tr>
+                  <td colSpan={5} className="text-center py-10 text-gray-500">
+                    Daftar pengguna tidak dapat dimuat. Klik <strong>Coba Lagi</strong> di atas.
+                  </td>
                 </tr>
               ) : data.length === 0 ? (
                 <tr>
@@ -431,7 +440,11 @@ function TabManajemenPengguna({ currentUserId }) {
       {/* Konfirmasi hapus */}
       <ConfirmModal
         isOpen={!!deleteTarget}
-        onClose={() => setDeleteTarget(null)}
+        onClose={() => {
+          if (deleting) return;
+          setDeleteTarget(null);
+          setDeleteError("");
+        }}
         onConfirm={handleDelete}
         title="Hapus Pengguna?"
         message={
@@ -442,6 +455,7 @@ function TabManajemenPengguna({ currentUserId }) {
         confirmText={deleting ? "Menghapus..." : "Ya, Hapus"}
         cancelText="Batal"
         variant="danger"
+        loading={deleting}
         errorMessage={deleteError}
       />
     </div>
@@ -450,21 +464,26 @@ function TabManajemenPengguna({ currentUserId }) {
 
 // ─── Halaman Utama Pengguna ───────────────────────────────────────────────────
 export default function Pengguna() {
-  const currentUser = getUser();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const { user: contextUser, refreshUser } = useUser();
+  const currentUser = contextUser || getUser();
   const isAdmin = currentUser?.role === "administrator";
 
   const [activeTab, setActiveTab] = useState("profil");
   const [profile, setProfile] = useState({
-    name: "",
-    email: "",
-    role: "administrator",
+    id: currentUser?.id ?? null,
+    name: currentUser?.name || "",
+    email: currentUser?.email || "",
+    role: currentUser?.role || "operator",
     created_at: null,
   });
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   // Form profil state
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
+  const [name, setName] = useState(currentUser?.name || "");
+  const [email, setEmail] = useState(currentUser?.email || "");
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileSuccess, setProfileSuccess] = useState("");
   const [profileError, setProfileError] = useState("");
@@ -477,23 +496,26 @@ export default function Pengguna() {
   const [passwordSuccess, setPasswordSuccess] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const loadProfile = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
+    try {
+      const data = await getProfile();
+      setProfile(data);
+      setName(data.name || "");
+      setEmail(data.email || "");
+    } catch (err) {
+      setLoadError(err?.message || "Gagal memuat data profil akun.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    async function load() {
-      setLoading(true);
-      try {
-        const data = await getProfile();
-        setProfile(data);
-        setName(data.name || "");
-        setEmail(data.email || "");
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoading(false);
-      }
-    }
-    load();
-  }, []);
+    loadProfile();
+  }, [loadProfile]);
 
   async function handleSaveProfile(e) {
     e.preventDefault();
@@ -502,13 +524,13 @@ export default function Pengguna() {
     setProfileError("");
     try {
       const res = await updateProfile({ name, email });
-      // updateProfile mengembalikan { message, user } — ambil user-nya
       const updatedUser = res?.user || res;
       setProfile(updatedUser);
-      setProfileSuccess("Profil berhasil diperbarui!");
-      setTimeout(() => setProfileSuccess(""), 4000);
+      setProfileSuccess("Profil berhasil diperbarui.");
+      toast.success("Profil akun berhasil diperbarui.");
+      await refreshUser?.();
     } catch (err) {
-      setProfileError(err.message || "Gagal memperbarui profil.");
+      setProfileError(err?.message || "Gagal memperbarui profil.");
     } finally {
       setSavingProfile(false);
     }
@@ -530,24 +552,29 @@ export default function Pengguna() {
     try {
       await updatePassword({
         current_password: currentPassword,
-        new_password: newPassword,                    // ← sesuai nama field di backend
-        new_password_confirmation: confirmPassword,   // ← sesuai nama field di backend
+        new_password: newPassword,
+        new_password_confirmation: confirmPassword,
       });
-      setPasswordSuccess("Password berhasil diubah!");
+      setPasswordSuccess("Password berhasil diubah.");
+      toast.success("Password akun berhasil diperbarui.");
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
-      setTimeout(() => setPasswordSuccess(""), 4000);
     } catch (err) {
-      setPasswordError(err.message || "Gagal mengubah password.");
+      setPasswordError(err?.message || "Gagal mengubah password.");
     } finally {
       setSavingPassword(false);
     }
   }
 
   async function handleConfirmLogout() {
-    await logout();
-    window.location.href = "/masuk";
+    setLoggingOut(true);
+    try {
+      await logout();
+      navigate("/masuk", { replace: true });
+    } finally {
+      setLoggingOut(false);
+    }
   }
 
   const initialLetter = (profile.name || "A").charAt(0).toUpperCase();
@@ -561,6 +588,10 @@ export default function Pengguna() {
 
   return (
     <div className="space-y-6">
+      {loadError && (
+        <ErrorBanner message={loadError} onRetry={loadProfile} />
+      )}
+
       {/* Header Profile Summary */}
       <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
@@ -881,13 +912,17 @@ export default function Pengguna() {
 
       <ConfirmModal
         isOpen={showLogoutConfirm}
-        onClose={() => setShowLogoutConfirm(false)}
+        onClose={() => {
+          if (loggingOut) return;
+          setShowLogoutConfirm(false);
+        }}
         onConfirm={handleConfirmLogout}
         title="Keluar dari Sistem?"
         message="Apakah Anda yakin ingin mengakhiri sesi login saat ini? Anda harus memasukkan kredensial akun kembali untuk mengakses dashboard."
-        confirmText="Ya, Keluar"
+        confirmText={loggingOut ? "Keluar..." : "Ya, Keluar"}
         cancelText="Batal"
         variant="danger"
+        loading={loggingOut}
       />
     </div>
   );

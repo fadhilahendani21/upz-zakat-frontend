@@ -3,9 +3,10 @@ import {
   FileText, CheckCircle2, XCircle, Clock,
   RefreshCw, MessageSquare, User, Phone,
 } from "lucide-react";
-import Button from "../../components/common/Button";
+import ErrorBanner from "../../components/common/ErrorBanner";
 import { Pagination } from "../../components/dashboard/ui";
 import { getAgreementRequests, approveRequest, rejectRequest } from "../../services/agreementService";
+import { useToast } from "../../contexts/ToastContext";
 
 const STATUS_TABS = [
   { key: "pending",    label: "Menunggu",  icon: Clock,         color: "amber"  },
@@ -46,7 +47,6 @@ function ReviewModal({ item, onClose, onDone }) {
   const [catatan, setCatatan] = useState("");
   const [loading, setLoading] = useState(null); // "approve" | "reject"
   const [errorMsg, setErrorMsg] = useState("");
-  const [expanded, setExpanded] = useState(false);
 
   const isPending = item.status === "pending";
 
@@ -57,7 +57,7 @@ function ReviewModal({ item, onClose, onDone }) {
       await approveRequest(item.id, catatan);
       onDone("disetujui");
     } catch (e) {
-      setErrorMsg(e.message || "Gagal menyetujui.");
+      setErrorMsg(e?.message || "Gagal menyetujui permohonan.");
       setLoading(null);
     }
   }
@@ -69,7 +69,7 @@ function ReviewModal({ item, onClose, onDone }) {
       await rejectRequest(item.id, catatan);
       onDone("ditolak");
     } catch (e) {
-      setErrorMsg(e.message || "Gagal menolak.");
+      setErrorMsg(e?.message || "Gagal menolak permohonan.");
       setLoading(null);
     }
   }
@@ -173,7 +173,10 @@ function ReviewModal({ item, onClose, onDone }) {
                 <textarea
                   rows={2}
                   value={catatan}
-                  onChange={(e) => setCatatan(e.target.value)}
+                  onChange={(e) => {
+                    setCatatan(e.target.value);
+                    if (errorMsg) setErrorMsg("");
+                  }}
                   placeholder="Tambahkan catatan untuk muzakki..."
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs resize-none focus:border-[#08734f] focus:outline-none focus:ring-1 focus:ring-[#08734f]/30"
                   maxLength={255}
@@ -218,22 +221,25 @@ function ReviewModal({ item, onClose, onDone }) {
 
 // ── Halaman Utama ─────────────────────────────────────────────────────────────
 export default function ZakatRequests() {
+  const toast = useToast();
   const [activeTab, setActiveTab]   = useState("pending");
   const [requests, setRequests]     = useState([]);
   const [meta, setMeta]             = useState(null);
   const [page, setPage]             = useState(1);
   const [loading, setLoading]       = useState(false);
+  const [loadError, setLoadError]   = useState("");
   const [selected, setSelected]     = useState(null);
-  const [successMsg, setSuccessMsg] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError("");
     try {
       const res = await getAgreementRequests({ status: activeTab, page });
       setRequests(res.data || []);
       setMeta(res.meta || null);
     } catch (e) {
-      console.error(e);
+      setRequests([]);
+      setLoadError(e?.message || "Gagal memuat daftar permohonan perubahan kesepakatan.");
     } finally {
       setLoading(false);
     }
@@ -244,22 +250,16 @@ export default function ZakatRequests() {
 
   function handleDone(result) {
     setSelected(null);
-    setSuccessMsg(result === "disetujui"
-      ? "✓ Permohonan disetujui. Data kesepakatan muzakki telah diperbarui."
-      : "Permohonan ditolak.");
-    setTimeout(() => setSuccessMsg(""), 5000);
+    if (result === "disetujui") {
+      toast.success("Permohonan disetujui. Data kesepakatan muzakki telah diperbarui.");
+    } else {
+      toast.info("Permohonan perubahan kesepakatan telah ditolak.");
+    }
     load();
   }
 
   return (
     <div className="space-y-6">
-      {/* Success banner */}
-      {successMsg && (
-        <div className="flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800 font-medium">
-          <CheckCircle2 size={16} /> {successMsg}
-        </div>
-      )}
-
       {/* Action Toolbar & Status Tabs */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex gap-2 flex-wrap">
@@ -286,17 +286,26 @@ export default function ZakatRequests() {
         <button
           type="button"
           onClick={load}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 border border-slate-200 bg-white rounded-lg px-3.5 py-2 hover:bg-slate-50 shadow-2xs transition"
+          disabled={loading}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 border border-slate-200 bg-white rounded-lg px-3.5 py-2 hover:bg-slate-50 shadow-2xs transition disabled:opacity-50"
         >
           <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
           Refresh Data
         </button>
       </div>
 
+      {loadError && (
+        <ErrorBanner message={loadError} onRetry={load} />
+      )}
+
       {/* List */}
       <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
         {loading ? (
           <div className="py-16 text-center text-sm text-slate-400">Memuat data...</div>
+        ) : loadError ? (
+          <div className="py-14 text-center text-sm text-slate-500">
+            Permohonan tidak dapat ditampilkan saat ini. Klik <strong>Coba Lagi</strong> di atas.
+          </div>
         ) : requests.length === 0 ? (
           <div className="py-16 text-center">
             <FileText size={36} className="mx-auto text-slate-300 mb-3" />
@@ -360,13 +369,13 @@ export default function ZakatRequests() {
 
         {/* Pagination */}
         {meta && meta.last_page > 1 && (
-          <div className="px-5 py-4 border-t border-slate-100">
-            <Pagination
-              currentPage={meta.current_page}
-              totalPages={meta.last_page}
-              onPageChange={setPage}
-            />
-          </div>
+          <Pagination
+            page={meta.current_page}
+            lastPage={meta.last_page}
+            total={meta.total ?? requests.length}
+            onPageChange={setPage}
+            label="permohonan"
+          />
         )}
       </div>
 

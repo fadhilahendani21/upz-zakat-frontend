@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useLocation, Link } from "react-router-dom";
 import {
   Heart,
@@ -11,6 +11,8 @@ import {
   X,
   Search,
   Check,
+  Copy,
+  Phone,
   ClipboardCheck,
   Sparkles,
   Sprout,
@@ -20,13 +22,14 @@ import {
   AlertCircle,
 } from "lucide-react";
 
-import Card from "../components/common/Card";
 import Button from "../components/common/Button";
-import { metodePembayaran } from "../data/dummyDonasi";
 import { formatRupiah } from "../utils/formatRupiah";
+import { formatWhatsAppPhone } from "../utils/storage";
 import { submitDonasi } from "../services/donasiService";
 import { lookupPublicMuzakki } from "../services/muzakkiService";
+import { getFriendlyErrorMessage } from "../services/apiClient";
 import { useSettings } from "../services/settingService";
+import { useToast } from "../contexts/ToastContext";
 import { ajukanPerubahanKesepakatan } from "../services/agreementService";
 import {
   hitungZakatPenghasilan,
@@ -56,6 +59,10 @@ const JENIS_ZAKAT = [
 export default function ZakatPage() {
   const location = useLocation();
   const settings = useSettings();
+  const toast = useToast();
+  const errorRef = useRef(null);
+  const [copiedRek, setCopiedRek] = useState(false);
+  const [qrisImgBroken, setQrisImgBroken] = useState(false);
 
   // ======================================================
   // PENCARIAN MUZAKKI TERDAFTAR (NIP/NIK + NO HP)
@@ -191,18 +198,10 @@ export default function ZakatPage() {
         },
       ]);
     } else {
-      // Fallback kesepakatan
-      setTagihanItems([
-        {
-          id: "default-penghasilan",
-          jenis: muzakki.jenis_zakat || "Zakat Penghasilan",
-          nominal: 500000,
-          frekuensi: "bulanan",
-          detail: "Komitmen Zakat Rutin",
-          checked: true,
-        },
-      ]);
+      // Tidak ada nominal kesepakatan tersimpan — jangan memalsukan tagihan Rp 500.000
+      setTagihanItems([]);
     }
+    setErrorMsg("");
   };
 
   const toggleTagihanItem = (id) => {
@@ -211,6 +210,7 @@ export default function ZakatPage() {
         item.id === id ? { ...item, checked: !item.checked } : item
       )
     );
+    setErrorMsg("");
   };
 
   // Sync agreementItems saat tagihanItems berubah (pre-fill form perubahan)
@@ -350,28 +350,50 @@ export default function ZakatPage() {
   // ======================================================
   // STATE PENUNAIAN MANUAL (MULTI-ZAKAT BEBAS)
   // ======================================================
+  const defaultFitrahPerJiwa = Math.round(2.5 * getZakatConfig().hargaBerasPerKg);
+  const incomingJenis = stateDariPerhitungan?.jenisId;
+  const incomingNominal = Number(stateDariPerhitungan?.nominal) || 0;
+
   const [manualZakat, setManualZakat] = useState({
     penghasilan: {
-      selected: true,
+      selected:
+        !incomingJenis || incomingJenis === "zakat-penghasilan",
       jenis: "Zakat Penghasilan",
-      nominal: stateDariPerhitungan?.nominal || 100000,
-      nominalCustom: stateDariPerhitungan?.nominal ? String(stateDariPerhitungan.nominal) : "",
+      nominal:
+        incomingJenis === "zakat-penghasilan" && incomingNominal > 0
+          ? incomingNominal
+          : !incomingJenis
+            ? 100000
+            : 0,
+      nominalCustom:
+        incomingJenis === "zakat-penghasilan" && incomingNominal > 0
+          ? String(incomingNominal)
+          : "",
       detail: "Per bulan",
     },
     maal: {
-      selected: false,
+      selected: incomingJenis === "zakat-maal" && incomingNominal > 0,
       jenis: "Zakat Maal",
-      nominal: 0,
-      nominalCustom: "",
+      nominal: incomingJenis === "zakat-maal" && incomingNominal > 0 ? incomingNominal : 0,
+      nominalCustom:
+        incomingJenis === "zakat-maal" && incomingNominal > 0
+          ? String(incomingNominal)
+          : "",
       detail: "Zakat atas simpanan & aset kekayaan",
     },
     fitrah: {
-      selected: false,
+      selected: incomingJenis === "zakat-fitrah" && incomingNominal > 0,
       jenis: "Zakat Fitrah",
-      jumlahJiwa: 1,
-      nominalPerJiwa: 45000,
-      nominal: 45000,
-      detail: "1 Jiwa × Rp 45.000",
+      jumlahJiwa:
+        incomingJenis === "zakat-fitrah" && incomingNominal > 0
+          ? Math.max(1, Math.round(incomingNominal / defaultFitrahPerJiwa))
+          : 1,
+      nominalPerJiwa: defaultFitrahPerJiwa,
+      nominal:
+        incomingJenis === "zakat-fitrah" && incomingNominal > 0
+          ? incomingNominal
+          : defaultFitrahPerJiwa,
+      detail: `1 Jiwa × Rp ${new Intl.NumberFormat("id-ID").format(defaultFitrahPerJiwa)}`,
     },
   });
 
@@ -380,6 +402,7 @@ export default function ZakatPage() {
       ...prev,
       [key]: { ...prev[key], ...patch },
     }));
+    setErrorMsg("");
   };
 
   const terapkanHasilKalkulator = () => {
@@ -536,9 +559,10 @@ export default function ZakatPage() {
       fitrah: {
         selected: false,
         jenis: "Zakat Fitrah",
-        nominal: 0,
         jumlahJiwa: 1,
-        detail: "Per jiwa",
+        nominalPerJiwa: defaultFitrahPerJiwa,
+        nominal: defaultFitrahPerJiwa,
+        detail: `1 Jiwa × Rp ${new Intl.NumberFormat("id-ID").format(defaultFitrahPerJiwa)}`,
       },
     });
     
@@ -602,6 +626,26 @@ export default function ZakatPage() {
       ...prev,
       [e.target.name]: e.target.value,
     }));
+    setErrorMsg("");
+  }
+
+  function showFormError(msg) {
+    setErrorMsg(msg);
+    setTimeout(() => {
+      errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 50);
+  }
+
+  async function handleCopyRekening() {
+    const rekNo = settings?.profil?.rekeningUtamaNo || "7123456789";
+    try {
+      await navigator.clipboard.writeText(rekNo);
+      setCopiedRek(true);
+      toast.success("Nomor rekening berhasil disalin.");
+      setTimeout(() => setCopiedRek(false), 2000);
+    } catch {
+      toast.error("Gagal menyalin nomor rekening. Silakan salin secara manual.");
+    }
   }
 
   // ======================================================
@@ -609,33 +653,35 @@ export default function ZakatPage() {
   // ======================================================
   async function handleSubmit(e) {
     e.preventDefault();
-    
-    // Scroll ke atas saat submit
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setErrorMsg("");
 
     if (modeTunaikan === "terdaftar") {
       if (!selectedMuzakki) {
-        setErrorMsg("Silakan cari dan pilih data profil muzakki Anda terlebih dahulu.");
+        showFormError("Silakan cari dan pilih data profil muzakki Anda terlebih dahulu.");
+        return;
+      }
+      if (tagihanItems.length === 0) {
+        showFormError("Profil Anda belum memiliki item kesepakatan zakat. Silakan gunakan tab Penunaian Bebas.");
         return;
       }
       if (tagihanItems.filter((i) => i.checked).length === 0) {
-        setErrorMsg("Pilih minimal satu item tagihan zakat yang ingin ditunaikan.");
+        showFormError("Pilih minimal satu item tagihan zakat yang ingin ditunaikan.");
         return;
       }
     } else {
       if (activeManualList.length === 0) {
-        setErrorMsg("Pilih dan centang minimal satu jenis zakat yang ingin Anda tunaikan.");
+        showFormError("Pilih dan centang minimal satu jenis zakat yang ingin Anda tunaikan.");
         return;
       }
     }
 
     if (!nominalAkhir || nominalAkhir < 10000) {
-      setErrorMsg("Minimal total nominal penunaian zakat adalah Rp10.000.");
+      showFormError("Minimal total nominal penunaian zakat adalah Rp10.000.");
       return;
     }
 
     if (!anonim && !data.nama.trim()) {
-      setErrorMsg("Nama pembayar zakat wajib diisi kecuali memilih opsi Hamba Allah (anonim).");
+      showFormError("Nama pembayar zakat wajib diisi kecuali memilih opsi Hamba Allah (anonim).");
       return;
     }
 
@@ -647,9 +693,9 @@ export default function ZakatPage() {
         jenis: "zakat",
         kategori: kategoriTransaksi,
         nominal: nominalAkhir,
-        nama_donatur: anonim ? "Hamba Allah" : data.nama,
-        email: data.email || null,
-        telepon: data.telepon || null,
+        nama_donatur: anonim ? "Hamba Allah" : data.nama.trim(),
+        email: data.email.trim() || null,
+        telepon: data.telepon.trim() || null,
         anonim,
         metode: metodeId,
         muzakki_id: modeTunaikan === "terdaftar" && selectedMuzakki ? selectedMuzakki.id : null,
@@ -665,8 +711,14 @@ export default function ZakatPage() {
       const res = await submitDonasi(payload);
       setHasil(res.data || res);
       setStatus("success");
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
-      setErrorMsg(err.message || "Gagal memproses transaksi zakat. Silakan coba lagi.");
+      showFormError(
+        getFriendlyErrorMessage(
+          err,
+          "Gagal memproses transaksi zakat. Silakan coba lagi."
+        )
+      );
       setStatus("error");
     }
   }
@@ -725,35 +777,101 @@ export default function ZakatPage() {
               </div>
             </div>
 
-            {/* DETAIL REKENING */}
+            {/* DETAIL REKENING RESMI DARI PENGATURAN SISTEM */}
             {metodeId === "transfer-bank" && (
-              <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/80 p-4">
-                <p className="text-xs text-slate-600 font-medium">Rekening Tujuan ({pilihanBank}):</p>
-                <p className="mt-1 font-mono text-base font-extrabold text-slate-900">
-                  {pilihanBank === "BSI"
-                    ? "7700-8811-99"
-                    : pilihanBank === "Mandiri"
-                    ? "131-00-9876543-2"
-                    : pilihanBank === "BRI"
-                    ? "0100-01-001234-53-0"
-                    : pilihanBank === "BNI"
-                    ? "0234-5678-90"
-                    : "102-00-554433-2"}
+              <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/80 p-4 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs text-slate-600 font-medium">
+                    Rekening Resmi UPZ ({settings?.profil?.rekeningUtamaBank || "BSI"}):
+                  </p>
+                  <p className="mt-1 font-mono text-base font-extrabold text-slate-900">
+                    {settings?.profil?.rekeningUtamaNo || "7123456789"}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    a.n. {settings?.profil?.rekeningUtamaAn || "UPZ Unsil"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCopyRekening}
+                  className="inline-flex items-center gap-1 rounded-lg bg-white border border-emerald-200 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition cursor-pointer shrink-0"
+                >
+                  {copiedRek ? <Check size={14} /> : <Copy size={14} />}
+                  {copiedRek ? "Tersalin" : "Salin"}
+                </button>
+              </div>
+            )}
+
+            {metodeId === "e-wallet" && (
+              <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/80 p-4 space-y-2 text-left">
+                <p className="text-xs font-semibold text-emerald-900">
+                  Instruksi Pembayaran {pilihanEwallet}
                 </p>
-                <p className="text-xs text-slate-500 mt-0.5">a.n. UPZ Zakat Universitas Siliwangi</p>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Transfer melalui aplikasi {pilihanEwallet} ke rekening resmi UPZ di bawah, lalu kirim konfirmasi melalui WhatsApp dengan menyertakan kode transaksi Anda:
+                </p>
+                <div className="flex items-center justify-between gap-3 rounded-lg bg-white border border-emerald-200 px-3 py-2">
+                  <p className="font-mono text-xs font-bold text-slate-900">
+                    {settings?.profil?.rekeningUtama || "BSI 7123456789 a.n UPZ Unsil"}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleCopyRekening}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline cursor-pointer shrink-0"
+                  >
+                    {copiedRek ? <Check size={13} /> : <Copy size={13} />}
+                    {copiedRek ? "Tersalin" : "Salin"}
+                  </button>
+                </div>
               </div>
             )}
 
             {metodeId === "qris" && (
               <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/80 p-4 text-center">
-                <QrCode className="mx-auto h-24 w-24 text-emerald-800" />
-                <p className="text-xs font-semibold text-slate-800 mt-2">Scan QRIS Resmi UPZ UNSIL</p>
-                <p className="text-[11px] text-slate-500">Buka aplikasi m-Banking atau dompet digital Anda dan scan kode QR ini.</p>
+                {!qrisImgBroken ? (
+                  <>
+                    <div className="inline-block rounded-xl border border-gray-200 bg-white p-3 shadow-xs">
+                      <img
+                        src="/dummy-qris.png"
+                        alt="QRIS UPZ Unsil"
+                        onError={() => setQrisImgBroken(true)}
+                        className="h-48 w-48 object-contain"
+                      />
+                    </div>
+                    <p className="text-xs font-semibold text-slate-800 mt-2">
+                      Scan QRIS Resmi UPZ UNSIL
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      Buka aplikasi m-Banking atau dompet digital Anda dan scan kode QR ini.
+                    </p>
+                  </>
+                ) : (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-left text-xs text-amber-800">
+                    Gambar QRIS belum tersedia saat ini. Silakan lakukan transfer ke{" "}
+                    <strong>{settings?.profil?.rekeningUtama || "BSI 7123456789 a.n UPZ Unsil"}</strong>{" "}
+                    atau hubungi admin UPZ via WhatsApp di bawah untuk mendapatkan kode QRIS resmi.
+                  </div>
+                )}
               </div>
             )}
           </div>
 
           <div className="mt-6 flex flex-col gap-2.5">
+            {formatWhatsAppPhone(settings?.profil?.whatsapp) && (
+              <a
+                href={`https://wa.me/${formatWhatsAppPhone(settings.profil.whatsapp)}?text=${encodeURIComponent(
+                  `Assalamu'alaikum, saya ingin konfirmasi penunaian ${kategoriTransaksi} sebesar ${formatRupiah(
+                    nominalAkhir
+                  )}. Kode transaksi: ${hasil?.kode || hasil?.id || "-"}.`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700"
+              >
+                <Phone size={16} />
+                Konfirmasi via WhatsApp
+              </a>
+            )}
             <Button
               variant="outline"
               className="w-full"
@@ -1055,8 +1173,13 @@ export default function ZakatPage() {
         ==================================================== */}
         <form onSubmit={handleSubmit} className="space-y-6">
           {errorMsg && (
-            <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-              {errorMsg}
+            <div
+              ref={errorRef}
+              role="alert"
+              className="flex items-start gap-2.5 p-4 rounded-xl bg-red-50 border border-red-200 text-xs sm:text-sm text-red-700"
+            >
+              <AlertCircle size={16} className="shrink-0 mt-0.5 text-red-600" />
+              <span>{errorMsg}</span>
             </div>
           )}
 
@@ -1148,6 +1271,23 @@ export default function ZakatPage() {
                     Ajukan Perubahan Kesepakatan →
                   </button>
                 </div>
+              </div>
+            ) : selectedMuzakki ? (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5 text-xs sm:text-sm text-amber-900">
+                <p className="font-semibold">
+                  Belum Ada Tagihan Kesepakatan Rutin Tercatat
+                </p>
+                <p className="mt-1 text-amber-800 leading-relaxed">
+                  Profil <strong>{selectedMuzakki.nama}</strong> belum memiliki rincian nominal kesepakatan zakat aktif. Silakan beralih ke tab{" "}
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchMode("manual")}
+                    className="font-bold underline hover:text-amber-950 cursor-pointer"
+                  >
+                    Penunaian Bebas
+                  </button>{" "}
+                  untuk menentukan nominal zakat yang ingin Anda tunaikan sekarang.
+                </p>
               </div>
             ) : null
           ) : (
@@ -1667,6 +1807,7 @@ export default function ZakatPage() {
                   setShowAgreementModal(false);
                   setAgreementStatus("idle");
                   setAgreementError("");
+                  setAgreementAlasan("");
                 }}
                 className="text-white/70 hover:text-white transition"
               >
@@ -1692,6 +1833,7 @@ export default function ZakatPage() {
                       setShowAgreementModal(false);
                       setAgreementStatus("idle");
                       setAgreementError("");
+                      setAgreementAlasan("");
                     }}
                     className="mt-2 inline-flex items-center gap-2 rounded-lg bg-[#08734f] px-5 py-2 text-xs font-semibold text-white hover:bg-[#065a3d] transition"
                   >
@@ -1793,6 +1935,7 @@ export default function ZakatPage() {
                         setShowAgreementModal(false);
                         setAgreementStatus("idle");
                         setAgreementError("");
+                        setAgreementAlasan("");
                       }}
                       className="flex-1 rounded-lg border border-slate-200 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition"
                     >

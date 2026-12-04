@@ -1,24 +1,25 @@
-import { useEffect, useState } from "react";
-import { useParams, Link, useNavigate } from "react-router-dom";
+import { useEffect, useState, useCallback, useRef } from "react";
+import { useParams, Link } from "react-router-dom";
 import {
   ArrowLeft,
   FolderHeart,
   Users,
   Heart,
-  Target,
   HandCoins,
   CheckCircle2,
   Calendar,
   Share2,
   AlertCircle,
-  Copy,
   Check,
   TrendingUp,
   ShieldCheck,
   Building2,
 } from "lucide-react";
 import { getPublicProgramDetail, getPublicPrograms } from "../services/programService";
+import { getFriendlyErrorMessage } from "../services/apiClient";
 import { useSettings } from "../services/settingService";
+import { useToast } from "../contexts/ToastContext";
+import ErrorBanner from "../components/common/ErrorBanner";
 
 function formatRupiah(value) {
   return new Intl.NumberFormat("id-ID", {
@@ -30,64 +31,84 @@ function formatRupiah(value) {
 
 export default function ProgramDetailPage() {
   const { idOrSlug, id } = useParams();
-  const navigate = useNavigate();
   const settings = useSettings();
+  const toast = useToast();
 
   const [program, setProgram] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [otherPrograms, setOtherPrograms] = useState([]);
+  const copyTimerRef = useRef(null);
 
   const currentIdentifier = idOrSlug || id;
 
-  useEffect(() => {
-    let mounted = true;
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    let resolvedIdentifier = currentIdentifier;
 
-    async function loadData() {
-      setLoading(true);
-      try {
-        let identifier = currentIdentifier;
-
-        // Jika rute /program/detail tanpa id/slug, coba ambil dari program pertama
-        if (!identifier) {
-          const listRes = await getPublicPrograms();
-          if (listRes?.data && listRes.data.length > 0) {
-            identifier = listRes.data[0].slug || listRes.data[0].id;
-          }
-        }
-
-        if (identifier) {
-          const detail = await getPublicProgramDetail(identifier);
-          if (mounted && detail) {
-            setProgram(detail);
-          }
-        }
-
-        // Ambil program lain untuk rekomendasi di bagian bawah
+    try {
+      if (!resolvedIdentifier) {
         const listRes = await getPublicPrograms();
-        if (mounted && Array.isArray(listRes?.data)) {
-          setOtherPrograms(
-            listRes.data.filter((p) => String(p.slug || p.id) !== String(identifier) && String(p.id) !== String(identifier)).slice(0, 3)
-          );
+        if (listRes?.data && listRes.data.length > 0) {
+          resolvedIdentifier = listRes.data[0].slug || listRes.data[0].id;
         }
-      } catch (err) {
-        console.error("Gagal memuat detail program:", err);
-      } finally {
-        if (mounted) setLoading(false);
       }
+
+      if (resolvedIdentifier) {
+        const detail = await getPublicProgramDetail(resolvedIdentifier);
+        setProgram(detail || null);
+      } else {
+        setProgram(null);
+      }
+    } catch (err) {
+      setProgram(null);
+      setError(
+        getFriendlyErrorMessage(err, "Gagal memuat detail program dari server.")
+      );
+    } finally {
+      setLoading(false);
     }
 
-    loadData();
-
-    return () => {
-      mounted = false;
-    };
+    // Rekomendasi program lainnya dimuat secara independen
+    try {
+      const listRes = await getPublicPrograms();
+      if (Array.isArray(listRes?.data)) {
+        setOtherPrograms(
+          listRes.data
+            .filter(
+              (p) =>
+                String(p.slug || p.id) !== String(resolvedIdentifier) &&
+                String(p.id) !== String(resolvedIdentifier)
+            )
+            .slice(0, 3)
+        );
+      }
+    } catch {
+      setOtherPrograms([]);
+    }
   }, [currentIdentifier]);
 
-  const handleCopyLink = () => {
-    navigator.clipboard.writeText(window.location.href);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  useEffect(() => {
+    loadData();
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, [loadData]);
+
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopied(true);
+      toast.success("Tautan program berhasil disalin.");
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast.error(
+        "Browser tidak mengizinkan penyalinan otomatis. Silakan salin alamat dari bilah browser."
+      );
+    }
   };
 
   const orgName = settings?.profil?.namaSingkat || "UPZ Unsil";
@@ -112,6 +133,29 @@ export default function ProgramDetailPage() {
             <div className="h-80 animate-pulse rounded-2xl bg-white p-6 shadow-xs border border-gray-100" />
           </div>
         </section>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="min-h-[70vh] bg-gradient-to-b from-white via-[#f8fff8] to-[#dff5df] flex flex-col justify-center items-center px-4 py-16">
+        <div className="max-w-md w-full space-y-4 text-center">
+          <ErrorBanner
+            variant="card"
+            title="Gagal Memuat Program"
+            message={error}
+            onRetry={loadData}
+            retrying={loading}
+          />
+          <Link
+            to="/program"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-700 hover:underline"
+          >
+            <ArrowLeft size={14} />
+            Kembali ke Daftar Program
+          </Link>
+        </div>
       </div>
     );
   }

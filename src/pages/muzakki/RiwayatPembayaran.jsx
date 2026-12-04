@@ -1,16 +1,22 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   Download,
   Eye,
   CheckCircle,
   Clock,
+  XCircle,
   Filter,
   Search,
   X,
 } from "lucide-react";
 import { getMuzakkiTransaksi } from "../../services/muzakkiPortalService";
+import { getFriendlyErrorMessage } from "../../services/apiClient";
+import { getStoredJson } from "../../utils/storage";
+import { useToast } from "../../contexts/ToastContext";
+import ErrorBanner from "../../components/common/ErrorBanner";
 
 export default function RiwayatPembayaran() {
+  const toast = useToast();
   const [searchTerm, setSearchTerm] = useState("");
   const [filterStatus, setFilterStatus] = useState("semua");
   const [riwayat, setRiwayat] = useState([]);
@@ -23,34 +29,29 @@ export default function RiwayatPembayaran() {
   const [selectedItem, setSelectedItem] = useState(null);
 
   const currentYear = String(new Date().getFullYear());
-  const userStored = (() => {
+  const userStored = getStoredJson("muzakki_user", {}) || {};
+
+  const loadRiwayat = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg("");
     try {
-      return JSON.parse(localStorage.getItem("muzakki_user") || "{}");
-    } catch {
-      return {};
+      const res = await getMuzakkiTransaksi({});
+      setRiwayat(Array.isArray(res?.data) ? res.data : []);
+      setSummary(res?.summary || { total_zakat: 0, total_transaksi: 0 });
+    } catch (err) {
+      setRiwayat([]);
+      setSummary({ total_zakat: 0, total_transaksi: 0 });
+      setErrorMsg(
+        getFriendlyErrorMessage(err, "Gagal memuat riwayat pembayaran.")
+      );
+    } finally {
+      setLoading(false);
     }
-  })();
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    async function load() {
-      setLoading(true);
-      setErrorMsg("");
-      try {
-        const res = await getMuzakkiTransaksi({});
-        if (!active) return;
-        setRiwayat(Array.isArray(res?.data) ? res.data : []);
-        setSummary(res?.summary || { total_zakat: 0, total_transaksi: 0 });
-      } catch (err) {
-        if (!active) return;
-        setErrorMsg(err.message || "Gagal memuat riwayat pembayaran.");
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-    load();
-    return () => { active = false; };
-  }, []);
+    loadRiwayat();
+  }, [loadRiwayat]);
 
   const filteredRiwayat = riwayat.filter((item) => {
     const keyword = searchTerm.toLowerCase();
@@ -103,12 +104,16 @@ export default function RiwayatPembayaran() {
     const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = url;
-    a.download = `bukti-zakat-${item.kode || item.id}.txt`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    try {
+      a.href = url;
+      a.download = `bukti-zakat-${item.kode || item.id}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      toast.success("Bukti pembayaran berhasil diunduh.");
+    } finally {
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
   };
 
   const now = new Date();
@@ -166,12 +171,16 @@ export default function RiwayatPembayaran() {
         </div>
       </div>
 
-      {errorMsg && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {errorMsg}
-        </div>
-      )}
-
+      {errorMsg ? (
+        <ErrorBanner
+          variant="card"
+          title="Gagal Memuat Riwayat Pembayaran"
+          message={errorMsg}
+          onRetry={loadRiwayat}
+          retrying={loading}
+        />
+      ) : (
+        <>
       {/* =====================================================
           SUMMARY CARDS
       ===================================================== */}
@@ -351,6 +360,8 @@ export default function RiwayatPembayaran() {
                     >
                       {item.status === "Lunas" ? (
                         <CheckCircle size={12} />
+                      ) : item.status === "Ditolak" ? (
+                        <XCircle size={12} />
                       ) : (
                         <Clock size={12} />
                       )}
@@ -407,6 +418,8 @@ export default function RiwayatPembayaran() {
           </div>
         )}
       </div>
+        </>
+      )}
 
       {/* Modal Detail Transaksi */}
       {selectedItem && (

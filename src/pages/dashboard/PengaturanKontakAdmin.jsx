@@ -7,8 +7,6 @@ import {
   Globe,
   Save,
   RotateCcw,
-  CheckCircle2,
-  AlertCircle,
   Loader2,
   Eye,
   Share2,
@@ -21,15 +19,15 @@ import {
 } from "../../components/common/SocialIcons";
 import Card from "../../components/common/Card";
 import Button from "../../components/common/Button";
+import ConfirmModal from "../../components/common/ConfirmModal";
+import ErrorBanner from "../../components/common/ErrorBanner";
 import {
   getPengaturanAdmin,
   savePengaturanAdmin,
 } from "../../services/pengaturanService";
+import { useToast } from "../../contexts/ToastContext";
 
-// ============================================================================
-// DUMMY DATA AWAL (Sebelum Backend Laravel selesai)
-// ============================================================================
-const DUMMY_KONTAK_SETTINGS = {
+const DEFAULT_KONTAK_SETTINGS = {
   infoUtama: {
     alamat:
       "Gedung Rektorat Universitas Siliwangi, Jl. Siliwangi No. 24, Tasikmalaya, Jawa Barat 46115",
@@ -69,29 +67,60 @@ const DUMMY_KONTAK_SETTINGS = {
 };
 
 export default function PengaturanKontakAdmin() {
-  // 1. STATE FORM & STATUS
-  const [formData, setFormData] = useState(DUMMY_KONTAK_SETTINGS);
+  const toast = useToast();
+  const [formData, setFormData] = useState(DEFAULT_KONTAK_SETTINGS);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState(null); // { type: 'success' | 'error', message: '' }
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [resetError, setResetError] = useState("");
 
-  // 2. FUNGSI FETCH DATA AWAL (handleFetch)
   const handleFetch = async () => {
     try {
       setLoading(true);
+      setLoadError("");
       const data = await getPengaturanAdmin("kontak");
       if (data) {
-        setFormData((prev) => ({
-          ...prev,
+        const sm = data.sosialMedia || {};
+        setFormData({
+          ...DEFAULT_KONTAK_SETTINGS,
           ...data,
-          kantor: { ...prev.kantor, ...(data.kantor || {}) },
-          jamOperasional: { ...prev.jamOperasional, ...(data.jamOperasional || {}) },
-          sosialMedia: { ...prev.sosialMedia, ...(data.sosialMedia || {}) },
-        }));
+          infoUtama: {
+            ...DEFAULT_KONTAK_SETTINGS.infoUtama,
+            ...(data.infoUtama || {}),
+          },
+          googleMaps: {
+            ...DEFAULT_KONTAK_SETTINGS.googleMaps,
+            ...(data.googleMaps || {}),
+          },
+          jamOperasional: {
+            ...DEFAULT_KONTAK_SETTINGS.jamOperasional,
+            ...(data.jamOperasional || {}),
+          },
+          sosialMedia: {
+            facebook: {
+              ...DEFAULT_KONTAK_SETTINGS.sosialMedia.facebook,
+              ...(sm.facebook || {}),
+            },
+            instagram: {
+              ...DEFAULT_KONTAK_SETTINGS.sosialMedia.instagram,
+              ...(sm.instagram || {}),
+            },
+            twitter: {
+              ...DEFAULT_KONTAK_SETTINGS.sosialMedia.twitter,
+              ...(sm.twitter || {}),
+            },
+            youtube: {
+              ...DEFAULT_KONTAK_SETTINGS.sosialMedia.youtube,
+              ...(sm.youtube || {}),
+            },
+          },
+        });
+      } else {
+        setFormData(DEFAULT_KONTAK_SETTINGS);
       }
     } catch (err) {
-      console.error("Gagal memuat pengaturan kontak:", err);
-      showToast("error", "Gagal memuat data pengaturan kontak.");
+      setLoadError(err?.message || "Gagal memuat data pengaturan kontak.");
     } finally {
       setLoading(false);
     }
@@ -101,15 +130,6 @@ export default function PengaturanKontakAdmin() {
     handleFetch();
   }, []);
 
-  // Helper untuk menampilkan notifikasi toast
-  const showToast = (type, message) => {
-    setToast({ type, message });
-    setTimeout(() => {
-      setToast(null);
-    }, 4000);
-  };
-
-  // Helper perubahan input
   const handleChangeInfo = (field, val) => {
     setFormData((prev) => ({
       ...prev,
@@ -118,9 +138,8 @@ export default function PengaturanKontakAdmin() {
   };
 
   const handleChangeMaps = (val) => {
-    // Otomatis ekstrak URL jika admin mem-paste tag <iframe> utuh
     let cleanUrl = val.trim();
-    if (cleanUrl.includes("<iframe") && cleanUrl.includes("src=\"")) {
+    if (cleanUrl.includes("<iframe") && cleanUrl.includes('src="')) {
       const match = cleanUrl.match(/src="([^"]+)"/);
       if (match && match[1]) cleanUrl = match[1];
     }
@@ -147,35 +166,31 @@ export default function PengaturanKontakAdmin() {
     }));
   };
 
-  // 3. FUNGSI SIMPAN PERUBAHAN (handleSave)
   const handleSave = async (e) => {
     e.preventDefault();
     try {
       setSaving(true);
       await savePengaturanAdmin("kontak", formData);
-      showToast("success", "Pengaturan kontak berhasil disimpan ke database!");
+      toast.success("Pengaturan kontak berhasil disimpan.");
     } catch (err) {
-      console.error("Gagal menyimpan kontak:", err);
-      showToast("error", err.message || "Terjadi kesalahan saat menyimpan.");
+      toast.error(err?.message || "Terjadi kesalahan saat menyimpan pengaturan kontak.");
     } finally {
       setSaving(false);
     }
   };
 
-  // 4. RESET KE DATA DEFAULT
-  const handleReset = async () => {
-    if (confirm("Kembalikan informasi kontak ke nilai default awal?")) {
-      try {
-        setSaving(true);
-        await savePengaturanAdmin("kontak", DUMMY_KONTAK_SETTINGS);
-        setFormData(DUMMY_KONTAK_SETTINGS);
-        showToast("success", "Pengaturan kontak dikembalikan ke default.");
-      } catch (err) {
-        console.error("Gagal reset kontak:", err);
-        showToast("error", "Gagal mengembalikan pengaturan ke default.");
-      } finally {
-        setSaving(false);
-      }
+  const handleConfirmReset = async () => {
+    try {
+      setSaving(true);
+      setResetError("");
+      await savePengaturanAdmin("kontak", DEFAULT_KONTAK_SETTINGS);
+      setFormData(DEFAULT_KONTAK_SETTINGS);
+      setShowResetConfirm(false);
+      toast.success("Pengaturan kontak dikembalikan ke default.");
+    } catch (err) {
+      setResetError(err?.message || "Gagal mengembalikan pengaturan kontak ke default.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -188,32 +203,31 @@ export default function PengaturanKontakAdmin() {
     );
   }
 
+  if (loadError) {
+    return (
+      <div className="max-w-2xl py-8">
+        <ErrorBanner
+          variant="card"
+          title="Gagal Memuat Pengaturan Kontak"
+          message={loadError}
+          onRetry={handleFetch}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 max-w-5xl">
-      {/* Toast Feedback */}
-      {toast && (
-        <div
-          className={`fixed top-5 right-5 z-[70] flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg text-xs sm:text-sm font-medium animate-[fadeIn_0.2s_ease] ${
-            toast.type === "success"
-              ? "bg-emerald-600 text-white shadow-emerald-600/20"
-              : "bg-red-600 text-white shadow-red-600/20"
-          }`}
-        >
-          {toast.type === "success" ? (
-            <CheckCircle2 size={18} />
-          ) : (
-            <AlertCircle size={18} />
-          )}
-          <span>{toast.message}</span>
-        </div>
-      )}
-
       {/* Action Bar */}
       <div className="flex items-center justify-end gap-2">
         <Button
           type="button"
           variant="outline"
-          onClick={handleReset}
+          disabled={saving}
+          onClick={() => {
+            setResetError("");
+            setShowResetConfirm(true);
+          }}
           className="flex items-center gap-1.5 text-xs py-2 px-3 text-gray-600 hover:text-gray-900"
         >
           <RotateCcw size={14} />
@@ -221,7 +235,8 @@ export default function PengaturanKontakAdmin() {
         </Button>
 
         <Button
-          onClick={handleSave}
+          type="submit"
+          form="kontak-settings-form"
           disabled={saving}
           className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white shadow-sm py-2 px-4 text-xs sm:text-sm font-semibold"
         >
@@ -234,7 +249,7 @@ export default function PengaturanKontakAdmin() {
         </Button>
       </div>
 
-      <form onSubmit={handleSave} className="space-y-6">
+      <form id="kontak-settings-form" onSubmit={handleSave} className="space-y-6">
         {/* ===================================================================
             KELOMPOK 1: INFO UTAMA (Alamat, WhatsApp, Email)
         =================================================================== */}
@@ -659,6 +674,23 @@ export default function PengaturanKontakAdmin() {
           </Button>
         </div>
       </form>
+
+      <ConfirmModal
+        isOpen={showResetConfirm}
+        onClose={() => {
+          if (saving) return;
+          setShowResetConfirm(false);
+          setResetError("");
+        }}
+        onConfirm={handleConfirmReset}
+        title="Reset Pengaturan Kontak?"
+        message="Seluruh informasi kontak, Google Maps, jam operasional, dan media sosial akan dikembalikan ke nilai default awal. Lanjutkan?"
+        confirmText={saving ? "Mereset..." : "Ya, Reset Default"}
+        cancelText="Batal"
+        variant="warning"
+        loading={saving}
+        errorMessage={resetError}
+      />
     </div>
   );
 }

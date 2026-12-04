@@ -5,8 +5,6 @@ import {
   BarChart3,
   Save,
   RotateCcw,
-  CheckCircle2,
-  AlertCircle,
   Loader2,
   Eye,
   Upload,
@@ -14,23 +12,23 @@ import {
 } from "lucide-react";
 import Card from "../../components/common/Card";
 import Button from "../../components/common/Button";
+import ConfirmModal from "../../components/common/ConfirmModal";
+import ErrorBanner from "../../components/common/ErrorBanner";
 import gedungDefault from "../../assets/images/gedung-unsil.jpeg";
 import { fileToDataUrl } from "../../services/beritaService";
 import {
   getPengaturanAdmin,
   savePengaturanAdmin,
 } from "../../services/pengaturanService";
+import { useToast } from "../../contexts/ToastContext";
 
-// ============================================================================
-// DUMMY DATA AWAL (Sebelum Backend Laravel selesai)
-// ============================================================================
-const DUMMY_BERANDA_SETTINGS = {
+const DEFAULT_BERANDA_SETTINGS = {
   hero: {
     badge: "Transparan • Amanah • Profesional",
     judul: "Menunaikan Zakat, Membersamai Umat",
     deskripsi:
       "Unit Pengumpul Zakat (UPZ) Universitas Siliwangi hadir untuk memudahkan sivitas akademika dan masyarakat dalam menunaikan zakat, infak, dan sedekah secara aman, transparan, dan terpercaya.",
-    foto: null, // null = gunakan gedungDefault
+    foto: null,
   },
   kutipan: {
     isi: "Ambillah zakat dari sebagian harta mereka, dengan zakat itu kamu membersihkan dan mensucikan mereka.",
@@ -44,30 +42,36 @@ const DUMMY_BERANDA_SETTINGS = {
 };
 
 export default function PengaturanBerandaAdmin() {
-  // 1. STATE FORM & STATUS
-  const [formData, setFormData] = useState(DUMMY_BERANDA_SETTINGS);
+  const toast = useToast();
+  const [formData, setFormData] = useState(DEFAULT_BERANDA_SETTINGS);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState(null); // { type: 'success' | 'error', message: '' }
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [resetError, setResetError] = useState("");
   const fileInputRef = useRef(null);
 
-  // 2. FUNGSI FETCH DATA AWAL (handleFetch)
   const handleFetch = async () => {
     try {
       setLoading(true);
+      setLoadError("");
       const data = await getPengaturanAdmin("beranda");
       if (data) {
-        setFormData((prev) => ({
-          ...prev,
+        setFormData({
+          ...DEFAULT_BERANDA_SETTINGS,
           ...data,
-          hero: { ...prev.hero, ...(data.hero || {}) },
-          kutipan: { ...prev.kutipan, ...(data.kutipan || {}) },
-          infoTambahan: { ...prev.infoTambahan, ...(data.infoTambahan || {}) },
-        }));
+          hero: { ...DEFAULT_BERANDA_SETTINGS.hero, ...(data.hero || {}) },
+          kutipan: { ...DEFAULT_BERANDA_SETTINGS.kutipan, ...(data.kutipan || {}) },
+          infoTambahan: {
+            ...DEFAULT_BERANDA_SETTINGS.infoTambahan,
+            ...(data.infoTambahan || {}),
+          },
+        });
+      } else {
+        setFormData(DEFAULT_BERANDA_SETTINGS);
       }
     } catch (err) {
-      console.error("Gagal memuat pengaturan beranda:", err);
-      showToast("error", "Gagal memuat data pengaturan beranda.");
+      setLoadError(err?.message || "Gagal memuat data pengaturan beranda.");
     } finally {
       setLoading(false);
     }
@@ -77,15 +81,6 @@ export default function PengaturanBerandaAdmin() {
     handleFetch();
   }, []);
 
-  // Helper untuk menampilkan notifikasi toast
-  const showToast = (type, message) => {
-    setToast({ type, message });
-    setTimeout(() => {
-      setToast(null);
-    }, 4000);
-  };
-
-  // Helper perubahan input
   const handleChangeHero = (field, val) => {
     setFormData((prev) => ({
       ...prev,
@@ -95,22 +90,27 @@ export default function PengaturanBerandaAdmin() {
 
   const handleFotoUpload = async (e) => {
     const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 5 * 1024 * 1024) {
-        showToast("error", "Ukuran foto maksimal 5MB.");
+    if (!file) return;
+    try {
+      const allowed = ["image/jpeg", "image/png", "image/webp"];
+      if (!allowed.includes(file.type)) {
+        toast.error("Format foto harus JPG, PNG, atau WebP.");
         return;
       }
-      try {
-        const dataUrl = await fileToDataUrl(file, 1600, 1000, 0.85);
-        setFormData((prev) => ({
-          ...prev,
-          hero: { ...prev.hero, foto: dataUrl },
-        }));
-        showToast("success", "Foto latar berhasil diunggah ke pratinjau!");
-      } catch (err) {
-        console.error("Gagal membaca file foto:", err);
-        showToast("error", "Gagal memproses file foto.");
+      if (file.size > 5 * 1024 * 1024) {
+        toast.error("Ukuran foto maksimal 5MB.");
+        return;
       }
+      const dataUrl = await fileToDataUrl(file, 1600, 1000, 0.85);
+      setFormData((prev) => ({
+        ...prev,
+        hero: { ...prev.hero, foto: dataUrl },
+      }));
+      toast.success("Foto latar berhasil dimuat ke pratinjau. Klik Simpan untuk menerapkan.");
+    } catch (err) {
+      toast.error(err?.message || "Gagal memproses file foto.");
+    } finally {
+      e.target.value = "";
     }
   };
 
@@ -119,7 +119,7 @@ export default function PengaturanBerandaAdmin() {
       ...prev,
       hero: { ...prev.hero, foto: null },
     }));
-    showToast("success", "Foto dikembalikan ke foto gedung default.");
+    toast.info("Foto dikembalikan ke foto gedung bawaan. Klik Simpan untuk menerapkan.");
   };
 
   const handleChangeKutipan = (field, val) => {
@@ -136,35 +136,31 @@ export default function PengaturanBerandaAdmin() {
     }));
   };
 
-  // 3. FUNGSI SIMPAN PERUBAHAN (handleSave)
   const handleSave = async (e) => {
     e.preventDefault();
     try {
       setSaving(true);
       await savePengaturanAdmin("beranda", formData);
-      showToast("success", "Pengaturan beranda & foto berhasil disimpan ke database!");
+      toast.success("Pengaturan beranda & foto berhasil disimpan.");
     } catch (err) {
-      console.error("Gagal menyimpan beranda:", err);
-      showToast("error", err.message || "Terjadi kesalahan saat menyimpan.");
+      toast.error(err?.message || "Terjadi kesalahan saat menyimpan pengaturan beranda.");
     } finally {
       setSaving(false);
     }
   };
 
-  // 4. RESET KE DATA DEFAULT
-  const handleReset = async () => {
-    if (confirm("Kembalikan seluruh teks & foto beranda ke nilai default awal?")) {
-      try {
-        setSaving(true);
-        await savePengaturanAdmin("beranda", DUMMY_BERANDA_SETTINGS);
-        setFormData(DUMMY_BERANDA_SETTINGS);
-        showToast("success", "Pengaturan beranda dikembalikan ke default.");
-      } catch (err) {
-        console.error("Gagal reset beranda:", err);
-        showToast("error", "Gagal mengembalikan pengaturan ke default.");
-      } finally {
-        setSaving(false);
-      }
+  const handleConfirmReset = async () => {
+    try {
+      setSaving(true);
+      setResetError("");
+      await savePengaturanAdmin("beranda", DEFAULT_BERANDA_SETTINGS);
+      setFormData(DEFAULT_BERANDA_SETTINGS);
+      setShowResetConfirm(false);
+      toast.success("Pengaturan beranda dikembalikan ke default.");
+    } catch (err) {
+      setResetError(err?.message || "Gagal mengembalikan pengaturan ke default.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -179,32 +175,31 @@ export default function PengaturanBerandaAdmin() {
     );
   }
 
+  if (loadError) {
+    return (
+      <div className="max-w-2xl py-8">
+        <ErrorBanner
+          variant="card"
+          title="Gagal Memuat Pengaturan Beranda"
+          message={loadError}
+          onRetry={handleFetch}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 max-w-5xl">
-      {/* Toast Feedback */}
-      {toast && (
-        <div
-          className={`fixed top-5 right-5 z-[70] flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg text-xs sm:text-sm font-medium animate-[fadeIn_0.2s_ease] ${
-            toast.type === "success"
-              ? "bg-emerald-600 text-white shadow-emerald-600/20"
-              : "bg-red-600 text-white shadow-red-600/20"
-          }`}
-        >
-          {toast.type === "success" ? (
-            <CheckCircle2 size={18} />
-          ) : (
-            <AlertCircle size={18} />
-          )}
-          <span>{toast.message}</span>
-        </div>
-      )}
-
       {/* Action Bar */}
       <div className="flex items-center justify-end gap-2">
         <Button
           type="button"
           variant="outline"
-          onClick={handleReset}
+          disabled={saving}
+          onClick={() => {
+            setResetError("");
+            setShowResetConfirm(true);
+          }}
           className="flex items-center gap-1.5 text-xs py-2 px-3 text-gray-600 hover:text-gray-900"
         >
           <RotateCcw size={14} />
@@ -212,7 +207,8 @@ export default function PengaturanBerandaAdmin() {
         </Button>
 
         <Button
-          onClick={handleSave}
+          type="submit"
+          form="beranda-settings-form"
           disabled={saving}
           className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white shadow-sm py-2 px-4 text-xs sm:text-sm font-semibold"
         >
@@ -225,7 +221,7 @@ export default function PengaturanBerandaAdmin() {
         </Button>
       </div>
 
-      <form onSubmit={handleSave} className="space-y-6">
+      <form id="beranda-settings-form" onSubmit={handleSave} className="space-y-6">
         {/* ===================================================================
             BAGIAN 1: FOTO LATAR HERO & KUTIPAN DI DALAM FOTO
         =================================================================== */}
@@ -492,6 +488,23 @@ export default function PengaturanBerandaAdmin() {
           </Button>
         </div>
       </form>
+
+      <ConfirmModal
+        isOpen={showResetConfirm}
+        onClose={() => {
+          if (saving) return;
+          setShowResetConfirm(false);
+          setResetError("");
+        }}
+        onConfirm={handleConfirmReset}
+        title="Reset Pengaturan Beranda?"
+        message="Seluruh teks, kutipan, dan foto latar hero beranda akan dikembalikan ke nilai default awal. Lanjutkan?"
+        confirmText={saving ? "Mereset..." : "Ya, Reset Default"}
+        cancelText="Batal"
+        variant="warning"
+        loading={saving}
+        errorMessage={resetError}
+      />
     </div>
   );
 }

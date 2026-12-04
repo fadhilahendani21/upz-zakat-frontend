@@ -7,6 +7,7 @@ import {
   Wallet,
 } from "lucide-react";
 import StatCard from "../../components/dashboard/StatCard";
+import ErrorBanner from "../../components/common/ErrorBanner";
 import { getDashboardSaldo } from "../../services/transaksiService";
 import { useSettings } from "../../services/settingService";
 
@@ -32,39 +33,14 @@ export default function RekeningKas() {
       const res = await getDashboardSaldo();
       setSaldo(res);
     } catch (err) {
-      setError(err.message ?? "Gagal memuat data.");
+      setSaldo(null);
+      setError(err?.message || "Gagal memuat data saldo kas.");
     } finally {
       setLoading(false);
     }
   }
 
   useEffect(() => { fetchSaldo(); }, []);
-
-  const cards = saldo
-    ? [
-        {
-          label: "Saldo Kas Bersih",
-          value: formatRupiah(saldo.saldo),
-          sub: "Total masuk dikurangi total keluar",
-          icon: Wallet,
-          color: saldo.saldo >= 0 ? "green" : "red",
-        },
-        {
-          label: "Total Dana Masuk",
-          value: formatRupiah(saldo.totalMasuk),
-          sub: "Akumulasi seluruh pengumpulan zakat & infaq",
-          icon: ArrowDownLeft,
-          color: "green",
-        },
-        {
-          label: "Total Dana Keluar",
-          value: formatRupiah(saldo.totalKeluar),
-          sub: "Akumulasi seluruh penyaluran kepada mustahik",
-          icon: ArrowUpRight,
-          color: "amber",
-        },
-      ]
-    : [];
 
   return (
     <div className="space-y-6">
@@ -93,9 +69,7 @@ export default function RekeningKas() {
 
       {/* Error */}
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
-          {error}
-        </div>
+        <ErrorBanner message={error} onRetry={fetchSaldo} />
       )}
 
       {/* Summary Cards */}

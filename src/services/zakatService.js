@@ -15,37 +15,59 @@ export function getZakatConfig() {
 }
 
 /**
- * Hitung zakat penghasilan berdasarkan kadar zakat di pengaturan sistem
- * Zakat penghasilan SELALU dikenakan tanpa batasan nisab
+ * Hitung zakat penghasilan berdasarkan kadar zakat & nisab di pengaturan sistem.
  * @param {number} penghasilanBulanan
  * @param {object} [customConfig]
- * @returns {{wajibZakat: boolean, jumlahZakat: number, kadarZakatPersen: number}}
+ * @param {object} [options] - { requireNisab: boolean }
  */
-export function hitungZakatPenghasilan(penghasilanBulanan, customConfig = null) {
-  const { kadarZakatPersen } = customConfig || getZakatConfig();
-  const penghasilan = Number(penghasilanBulanan) || 0;
-  const jumlahZakat = Math.round(penghasilan * (kadarZakatPersen / 100));
+export function hitungZakatPenghasilan(
+  penghasilanBulanan,
+  customConfig = null,
+  options = {}
+) {
+  const { hargaEmasPerGram, nisabGramEmas, kadarZakatPersen } =
+    customConfig || getZakatConfig();
+  const { requireNisab = false } = options;
+
+  const penghasilan = Math.max(Number(penghasilanBulanan) || 0, 0);
+  const nisab = nisabGramEmas * hargaEmasPerGram;
+  const nisabBulan = Math.round(nisab / 12);
+  const mencapaiNisab = penghasilan > 0 && penghasilan >= nisabBulan;
+  const wajibZakat = requireNisab ? mencapaiNisab : penghasilan > 0;
+  const estimasiZakat = Math.round(penghasilan * (kadarZakatPersen / 100));
+  const jumlahZakat = wajibZakat ? estimasiZakat : 0;
 
   return {
-    wajibZakat: true,
+    nisab,
+    nisabBulan,
+    mencapaiNisab,
+    wajibZakat,
     jumlahZakat,
+    estimasiZakat,
     kadarZakatPersen,
+    hargaEmas: hargaEmasPerGram,
+    nisabGramEmas,
   };
 }
 
 /**
- * Hitung zakat maal berdasarkan harga emas acuan di pengaturan sistem (Nisab 85 gram emas, Haul 1 tahun)
- * @param {number} totalHarta - total harta yang sudah dimiliki 1 tahun (haul)
- * @param {number} [totalUtang=0] - utang jatuh tempo yang mengurangi harta wajib zakat
- * @param {object} [customConfig]
- * @returns {{nisab: number, wajibZakat: boolean, jumlahZakat: number, hartaBersih: number, hargaEmas: number, kadarZakatPersen: number, nisabGramEmas: number}}
+ * Hitung zakat maal berdasarkan harga emas acuan (Nisab 85 gram emas, Haul 1 tahun)
  */
-export function hitungZakatMaal(totalHarta, totalUtang = 0, customConfig = null) {
-  const { hargaEmasPerGram, nisabGramEmas, kadarZakatPersen } = customConfig || getZakatConfig();
+export function hitungZakatMaal(
+  totalHarta,
+  totalUtang = 0,
+  customConfig = null
+) {
+  const { hargaEmasPerGram, nisabGramEmas, kadarZakatPersen } =
+    customConfig || getZakatConfig();
   const nisab = nisabGramEmas * hargaEmasPerGram;
-  const hartaBersih = Math.max((Number(totalHarta) || 0) - (Number(totalUtang) || 0), 0);
-  const wajibZakat = hartaBersih >= nisab;
-  const jumlahZakat = wajibZakat ? Math.round(hartaBersih * (kadarZakatPersen / 100)) : 0;
+  const harta = Math.max(Number(totalHarta) || 0, 0);
+  const utang = Math.max(Number(totalUtang) || 0, 0);
+  const hartaBersih = Math.max(harta - utang, 0);
+  const wajibZakat = hartaBersih > 0 && hartaBersih >= nisab;
+  const jumlahZakat = wajibZakat
+    ? Math.round(hartaBersih * (kadarZakatPersen / 100))
+    : 0;
 
   return {
     nisab,
@@ -59,28 +81,17 @@ export function hitungZakatMaal(totalHarta, totalUtang = 0, customConfig = null)
 }
 
 /**
- * Hitung zakat fitrah (2,5 kg beras per jiwa) berdasarkan harga beras acuan di pengaturan sistem
- * @param {number} jumlahJiwa
- * @param {object} [customConfig]
- * @returns {{jumlahZakat: number, perJiwa: number, hargaBeras: number}}
+ * Hitung zakat fitrah (2,5 kg beras per jiwa) berdasarkan harga beras acuan
  */
 export function hitungZakatFitrah(jumlahJiwa, customConfig = null) {
   const { hargaBerasPerKg } = customConfig || getZakatConfig();
+  const jiwa = Math.max(Math.floor(Number(jumlahJiwa) || 0), 0);
   const perJiwa = Math.round(2.5 * hargaBerasPerKg);
-  const jumlahZakat = Math.max(Number(jumlahJiwa) || 0, 0) * perJiwa;
+  const jumlahZakat = jiwa * perJiwa;
 
   return {
     jumlahZakat,
     perJiwa,
     hargaBeras: hargaBerasPerKg,
   };
-}
-
-
-/**
- * Kirim data pembayaran zakat ke server (mock / API)
- */
-export async function bayarZakat(payload) {
-  console.log("Dummy bayarZakat payload:", payload);
-  return Promise.resolve({ success: true, id: "ZKT-" + Date.now() });
 }

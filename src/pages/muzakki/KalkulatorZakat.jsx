@@ -5,8 +5,15 @@ import {
   DollarSign,
   Info,
 } from "lucide-react";
+import { useSettings } from "../../services/settingService";
+
+const parseNonNegative = (value) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+};
 
 export default function KalkulatorZakat() {
+  const settings = useSettings();
   const [activeTab, setActiveTab] = useState("penghasilan");
 
   const [penghasilan, setPenghasilan] = useState({
@@ -22,36 +29,42 @@ export default function KalkulatorZakat() {
     investasi: "",
   });
 
-  // Nishab berdasarkan harga emas dan perak
-  const nishabEmas = 85 * 1200000;
-  const nishabPerak = 595 * 150000;
+  // Nishab dinamis mengikuti pengaturan sistem UPZ
+  const hargaEmasPerGram = Number(settings?.zakat?.hargaEmasPerGram) || 1350000;
+  const nisabGramEmas = Number(settings?.zakat?.nisabZakatMaalGram) || 85;
+  const kadarZakatPersen = Number(settings?.zakat?.kadarZakatPersen) || 2.5;
+  const nishabTahunan = nisabGramEmas * hargaEmasPerGram;
+  const nishabBulanan = Math.round(nishabTahunan / 12);
 
   // =========================
-  // HITUNG ZAKAT PENGHASILAN
+  // HITUNG ZAKAT PENGHASILAN (BULANAN)
   // =========================
   const totalPenghasilan =
-    parseFloat(penghasilan.gajiPokok || 0) +
-    parseFloat(penghasilan.tunjangan || 0) +
-    parseFloat(penghasilan.bonus || 0);
+    parseNonNegative(penghasilan.gajiPokok) +
+    parseNonNegative(penghasilan.tunjangan) +
+    parseNonNegative(penghasilan.bonus);
 
-  const zakatPenghasilan =
-    totalPenghasilan >= nishabEmas
-      ? totalPenghasilan * 0.025
-      : 0;
+  const sudahNishabPenghasilan =
+    totalPenghasilan > 0 && totalPenghasilan >= nishabBulanan;
+
+  const zakatPenghasilan = sudahNishabPenghasilan
+    ? Math.round(totalPenghasilan * (kadarZakatPersen / 100))
+    : 0;
 
   // =========================
-  // HITUNG ZAKAT MAAL
+  // HITUNG ZAKAT MAAL (TAHUNAN / HAUL)
   // =========================
   const totalMaal =
-    parseFloat(maal.emas || 0) +
-    parseFloat(maal.perak || 0) +
-    parseFloat(maal.tabungan || 0) +
-    parseFloat(maal.investasi || 0);
+    parseNonNegative(maal.emas) +
+    parseNonNegative(maal.perak) +
+    parseNonNegative(maal.tabungan) +
+    parseNonNegative(maal.investasi);
 
-  const zakatMaal =
-    totalMaal >= nishabEmas
-      ? totalMaal * 0.025
-      : 0;
+  const sudahNishabMaal = totalMaal > 0 && totalMaal >= nishabTahunan;
+
+  const zakatMaal = sudahNishabMaal
+    ? Math.round(totalMaal * (kadarZakatPersen / 100))
+    : 0;
 
   // =========================
   // FORMAT RUPIAH
@@ -65,17 +78,13 @@ export default function KalkulatorZakat() {
   };
 
   const totalAktif =
-    activeTab === "penghasilan"
-      ? totalPenghasilan
-      : totalMaal;
+    activeTab === "penghasilan" ? totalPenghasilan : totalMaal;
 
   const zakatAktif =
-    activeTab === "penghasilan"
-      ? zakatPenghasilan
-      : zakatMaal;
+    activeTab === "penghasilan" ? zakatPenghasilan : zakatMaal;
 
   const sudahNishab =
-    totalAktif >= nishabEmas;
+    activeTab === "penghasilan" ? sudahNishabPenghasilan : sudahNishabMaal;
 
   return (
     <div className="p-4 sm:p-6 space-y-5">
@@ -377,7 +386,7 @@ export default function KalkulatorZakat() {
                 </p>
 
                 <p className="text-base sm:text-lg font-semibold">
-                  2.5%
+                  {kadarZakatPersen}%
                 </p>
               </div>
             </div>
@@ -401,41 +410,55 @@ export default function KalkulatorZakat() {
 
             <div className="space-y-3">
 
-              {/* Nishab Emas */}
+              {/* Nishab Tahunan */}
               <div>
                 <p className="text-xs sm:text-sm text-gray-600">
-                  Nishab Emas (85 gram)
+                  Nishab Tahunan ({nisabGramEmas} gram emas)
                 </p>
 
                 <p className="font-semibold text-sm sm:text-base text-gray-900">
-                  {formatRupiah(nishabEmas)}
+                  {formatRupiah(nishabTahunan)}
                 </p>
               </div>
 
-              {/* Nishab Perak */}
+              {/* Nishab Bulanan */}
               <div>
                 <p className="text-xs sm:text-sm text-gray-600">
-                  Nishab Perak (595 gram)
+                  Nishab Penghasilan Bulanan (setara 1/12 tahun)
                 </p>
 
                 <p className="font-semibold text-sm sm:text-base text-gray-900">
-                  {formatRupiah(nishabPerak)}
+                  {formatRupiah(nishabBulanan)}
                 </p>
               </div>
 
               {/* Status Nishab */}
               <div className="pt-3 border-t border-gray-200">
-                <div
-                  className={`rounded-lg px-3 py-2 text-xs sm:text-sm ${
-                    sudahNishab
-                      ? "bg-emerald-50 text-emerald-700"
-                      : "bg-red-50 text-red-700"
-                  }`}
-                >
-                  {sudahNishab
-                    ? "✅ Harta Anda sudah mencapai nishab"
-                    : "❌ Harta Anda belum mencapai nishab"}
-                </div>
+                {totalAktif <= 0 ? (
+                  <div className="rounded-lg px-3 py-2 text-xs sm:text-sm bg-gray-50 text-gray-600">
+                    Masukkan nominal{" "}
+                    {activeTab === "penghasilan"
+                      ? "penghasilan bulanan"
+                      : "harta"}{" "}
+                    untuk mengetahui status nishab.
+                  </div>
+                ) : (
+                  <div
+                    className={`rounded-lg px-3 py-2 text-xs sm:text-sm ${
+                      sudahNishab
+                        ? "bg-emerald-50 text-emerald-700"
+                        : "bg-amber-50 text-amber-800"
+                    }`}
+                  >
+                    {activeTab === "penghasilan"
+                      ? sudahNishab
+                        ? "Penghasilan bulanan Anda sudah mencapai nishab dan wajib zakat."
+                        : "Penghasilan bulanan Anda belum mencapai nishab (belum wajib zakat, namun Anda tetap dapat berinfak/sedekah)."
+                      : sudahNishab
+                      ? "Harta Anda sudah mencapai nishab (jika telah mencapai haul 1 tahun, wajib zakat)."
+                      : "Harta Anda belum mencapai nishab."}
+                  </div>
+                )}
               </div>
             </div>
           </div>
