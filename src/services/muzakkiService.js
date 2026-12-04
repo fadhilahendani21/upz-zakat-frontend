@@ -42,6 +42,73 @@ export async function getPublicMuzakki({ search = "", kategori = "" } = {}) {
 }
 
 /**
+ * POST /api/public/pegawai/lookup
+ * Cari data master pegawai UNSIL berdasarkan kombinasi NIP + Tanggal Lahir
+ * untuk auto-fill formulir Pendaftaran Muzakki UNSIL.
+ */
+export async function lookupPublicPegawai({ nip = "", tanggalLahir = "" } = {}) {
+  if (!API_URL) return { found: false, data: null, isDemo: true };
+
+  const res = await fetch(`${API_URL}/public/pegawai/lookup`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+    },
+    body: JSON.stringify({ nip, tanggal_lahir: tanggalLahir }),
+  });
+
+  const json = await res.json().catch(() => ({}));
+
+  if (res.status === 404) {
+    return {
+      found: false,
+      data: null,
+      message: json?.message || "Kombinasi NIP dan Tanggal Lahir tidak ditemukan.",
+    };
+  }
+
+  if (!res.ok) {
+    const firstErr = json?.errors ? Object.values(json.errors).flat()[0] : null;
+    throw new Error(firstErr || json?.message || "Gagal mencari data pegawai.");
+  }
+
+  const p = json?.data;
+  if (!p) return { found: false, data: null };
+
+  const unitUtama = p.fakultas || p.unit_kerja || "Universitas Siliwangi";
+  const subUnit = p.unit_kerja && p.unit_kerja !== p.fakultas ? p.unit_kerja : "";
+
+  return {
+    found: true,
+    data: {
+      id: p.id,
+      nama: p.nama || "",
+      nip: p.nip || "",
+      nik: p.nik || "",
+      unit: unitUtama,
+      jurusan: subUnit,
+      jabatan: p.jabatan || p.kategori || "",
+      kategori: p.kategori || "",
+      statusKepegawaian: p.status_kepegawaian || "",
+      email: p.email || "",
+      noHp: p.no_hp || "",
+      golongan: p.golongan && p.pangkat ? `${p.golongan} - ${p.pangkat}` : (p.golongan || p.pangkat || ""),
+      jenisKelamin: p.jenis_kelamin || "",
+      tempatLahir: p.tempat_lahir || "",
+      tanggalLahir: p.tanggal_lahir || "",
+      alamatLengkap: p.alamat_lengkap || "",
+      gajiPokok: Number(p.gaji_pokok || 0),
+      tunjanganFungsional: Number(p.tunjangan_fungsional || 0),
+      tunjanganProfesi: Number(p.tunjangan_profesi || 0),
+      tunjanganJabatanStruktural: Number(p.tunjangan_jabatan_struktural || 0),
+      tunjanganDosenTugasTambahan: Number(p.tunjangan_dosen_tugas_tambahan || 0),
+      tunjanganKinerja: Number(p.tunjangan_kinerja || 0),
+    },
+  };
+}
+
+/**
  * POST /api/public/muzakki/lookup
  * Cari data ringkas muzakki berdasarkan NIP/NIK atau No. HP (tanpa membocorkan PII daftar penuh)
  */

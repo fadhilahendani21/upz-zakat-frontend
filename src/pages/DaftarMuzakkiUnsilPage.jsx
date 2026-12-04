@@ -30,7 +30,7 @@ import {
   hitungZakatFitrah,
   getZakatConfig,
 } from "../services/zakatService";
-import { registerPublicMuzakki } from "../services/muzakkiService";
+import { registerPublicMuzakki, lookupPublicPegawai } from "../services/muzakkiService";
 
 const FAKULTAS_LIST = Object.keys(FAKULTAS_JURUSAN_UNSIL);
 
@@ -90,7 +90,7 @@ export default function DaftarMuzakkiUnsilPage() {
   // FUNGSI PENCARIAN PEGAWAI BERDASARKAN KOMBINASI NIP & TGL LAHIR
   // =========================================================
 
-  const handleCariPegawai = () => {
+  const handleCariPegawai = async () => {
     setSearchError("");
     const cleanNip = nipSearch.trim().replace(/\D/g, "");
     const cleanDate = tglLahirSearch.trim();
@@ -107,72 +107,105 @@ export default function DaftarMuzakkiUnsilPage() {
 
     setIsSearching(true);
 
-    const normInputDate = cleanDate.replace(/\D/g, ""); // e.g. "19680515"
+    try {
+      let found = null;
+      const res = await lookupPublicPegawai({
+        nip: cleanNip,
+        tanggalLahir: cleanDate,
+      });
 
-    // Cari di data dosen dan staf UNSIL
-    const found = DOSEN_STAF_UNSIL.find((p) => {
-      const pNip = (p.nip || "").replace(/\D/g, "");
-      const pTgl = (p.tanggalLahir || "").replace(/\D/g, "");
-      // Verifikasi kecocokan NIP dan tanggal lahir (atau 8 digit pertama NIP)
-      const matchNip = pNip === cleanNip;
-      const matchTgl = pTgl === normInputDate || pNip.slice(0, 8) === normInputDate;
-      return matchNip && matchTgl;
-    });
+      if (res?.isDemo) {
+        // Fallback offline demo mode saat VITE_API_URL belum diatur
+        const normInputDate = cleanDate.replace(/\D/g, "");
+        found = DOSEN_STAF_UNSIL.find((p) => {
+          const pNip = (p.nip || "").replace(/\D/g, "");
+          const pTgl = (p.tanggalLahir || "").replace(/\D/g, "");
+          const matchNip = pNip === cleanNip;
+          const matchTgl = pTgl === normInputDate || pNip.slice(0, 8) === normInputDate;
+          return matchNip && matchTgl;
+        }) || null;
+      } else if (res?.found && res.data) {
+        found = res.data;
+      } else {
+        setSearchError(
+          res?.message ||
+            "Kombinasi NIP dan Tanggal Lahir tidak ditemukan dalam sistem kepegawaian UNSIL. Pastikan data yang dimasukkan sudah sesuai."
+        );
+        setPegawaiTerpilih(null);
+        return;
+      }
 
-    if (!found) {
-      setSearchError(
-        "Kombinasi NIP dan Tanggal Lahir tidak ditemukan dalam sistem kepegawaian UNSIL. Pastikan data yang dimasukkan sudah sesuai."
+      if (!found) {
+        setSearchError(
+          "Kombinasi NIP dan Tanggal Lahir tidak ditemukan dalam sistem kepegawaian UNSIL. Pastikan data yang dimasukkan sudah sesuai."
+        );
+        setPegawaiTerpilih(null);
+        return;
+      }
+
+      // Perbarui fakultas dan jurusan terpilih (mendukung fakultas standar maupun unit/penempatan Tendik & Pascasarjana)
+      const matchedFakultas = found.unit
+        ? FAKULTAS_LIST.find(
+            (f) =>
+              f.toLowerCase() === found.unit.toLowerCase() ||
+              f.toLowerCase().includes(found.unit.toLowerCase()) ||
+              found.unit.toLowerCase().includes(f.toLowerCase())
+          ) || found.unit
+        : FAKULTAS_LIST[0];
+
+      const jurusanListForFak = FAKULTAS_JURUSAN_UNSIL[matchedFakultas] || [];
+      const matchedJurusan = found.jurusan
+        ? jurusanListForFak.find(
+            (j) =>
+              j.toLowerCase() === found.jurusan.toLowerCase() ||
+              j.toLowerCase().includes(found.jurusan.toLowerCase()) ||
+              found.jurusan.toLowerCase().includes(j.toLowerCase())
+          ) || found.jurusan
+        : (jurusanListForFak[0] || "");
+
+      setSelectedFakultas(matchedFakultas);
+      setSelectedJurusan(matchedJurusan);
+
+      // Set pegawai terpilih
+      setPegawaiTerpilih(found);
+
+      // Otomatis isi data diri kepegawaian
+      setDataPegawai({
+        nama: found.nama || "",
+        nip: found.nip || "",
+        nik: found.nik || "",
+        unit: matchedFakultas,
+        jurusan: matchedJurusan,
+        jabatan: found.jabatan || "",
+        email: found.email || "",
+        noHp: found.noHp || "",
+        golongan: found.golongan || "",
+        jenisKelamin: found.jenisKelamin || "",
+        tempatLahir: found.tempatLahir || "",
+        tanggalLahir: found.tanggalLahir || cleanDate,
+        alamatLengkap: found.alamatLengkap || "",
+      });
+
+      // Otomatis isi komponen penghasilan & kalkulasi zakat
+      setIncomeComponents((prev) =>
+        prev.map((comp) => {
+          const val = Number(found[comp.id] || 0);
+          return {
+            ...comp,
+            nominal: val,
+            zakat: Math.round(val * 0.025),
+            selected: val > 0,
+          };
+        })
       );
+
+      setFormError("");
+    } catch (err) {
+      setSearchError(err.message || "Gagal mencari data pegawai. Silakan coba lagi.");
       setPegawaiTerpilih(null);
+    } finally {
       setIsSearching(false);
-      return;
     }
-
-    // Set pegawai terpilih
-    setPegawaiTerpilih(found);
-
-    // Otomatis isi data diri kepegawaian
-    setDataPegawai({
-      nama: found.nama || "",
-      nip: found.nip || "",
-      nik: found.nik || "",
-      unit: found.unit || "",
-      jurusan: found.jurusan || "",
-      jabatan: found.jabatan || "",
-      email: found.email || "",
-      noHp: found.noHp || "",
-      golongan: found.golongan || "",
-      jenisKelamin: found.jenisKelamin || "",
-      tempatLahir: found.tempatLahir || "",
-      tanggalLahir: found.tanggalLahir || cleanDate,
-      alamatLengkap: found.alamatLengkap || "",
-    });
-
-    // Perbarui fakultas dan jurusan terpilih
-    if (found.unit) {
-      const foundFakultas =
-        FAKULTAS_LIST.find((f) => found.unit.includes(f)) || FAKULTAS_LIST[0];
-      setSelectedFakultas(foundFakultas);
-      setSelectedJurusan(
-        found.jurusan || FAKULTAS_JURUSAN_UNSIL[foundFakultas][0]
-      );
-    }
-
-    // Otomatis isi komponen penghasilan & kalkulasi zakat
-    setIncomeComponents((prev) =>
-      prev.map((comp) => {
-        const val = found[comp.id] || 0;
-        return {
-          ...comp,
-          nominal: val,
-          zakat: Math.round(val * 0.025),
-          selected: val > 0,
-        };
-      })
-    );
-
-    setFormError("");
-    setIsSearching(false);
   };
 
   const handleResetPencarian = () => {
@@ -866,6 +899,9 @@ export default function DaftarMuzakkiUnsilPage() {
                         {FAKULTAS_LIST.map((f) => (
                           <option key={f} value={f}>{f}</option>
                         ))}
+                        {selectedFakultas && !FAKULTAS_LIST.includes(selectedFakultas) && (
+                          <option value={selectedFakultas}>{selectedFakultas}</option>
+                        )}
                       </select>
                       <ChevronDown size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
                     </div>
@@ -884,6 +920,10 @@ export default function DaftarMuzakkiUnsilPage() {
                         {(FAKULTAS_JURUSAN_UNSIL[selectedFakultas] || []).map((j) => (
                           <option key={j} value={j}>{j}</option>
                         ))}
+                        {selectedJurusan &&
+                          !(FAKULTAS_JURUSAN_UNSIL[selectedFakultas] || []).includes(selectedJurusan) && (
+                            <option value={selectedJurusan}>{selectedJurusan}</option>
+                          )}
                       </select>
                       <ChevronDown size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
                     </div>
