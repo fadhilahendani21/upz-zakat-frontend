@@ -3,7 +3,7 @@ import wakilImg from "../assets/img/joni.jpeg";
 import sekretarisImg from "../assets/img/dita-agustian.jpeg";
 import bendaharaImg from "../assets/img/randi-rizal.jpeg";
 import administrasiImg from "../assets/img/riza-nurdiana.jpeg";
-import { formatImageUrl, fileToDataUrl } from "./beritaService";
+import { fileToDataUrl } from "./beritaService";
 
 const API_URL = import.meta.env.VITE_API_URL;
 const STORAGE_KEY = "upz_pengurus_data";
@@ -84,6 +84,21 @@ function saveLocalList(list) {
   }
 }
 
+function handleAuthError(res) {
+  if (res.status === 401) {
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+    window.location.href = "/masuk";
+    throw new Error("Sesi habis. Silakan login kembali.");
+  }
+}
+
+async function parseErrorMessage(res, fallback) {
+  const json = await res.json().catch(() => ({}));
+  const firstValidation = json?.errors ? Object.values(json.errors).flat()[0] : null;
+  return firstValidation || json?.message || fallback;
+}
+
 /**
  * GET: Ambil pengurus untuk halaman publik
  */
@@ -95,11 +110,10 @@ export async function getPublicPengurus() {
       });
       if (res.ok) {
         const json = await res.json();
-        const data = json?.data || [];
-        if (data.length > 0) return data;
+        return json?.data || [];
       }
     } catch {
-      // Backend belum siap / offline, fallback ke localStorage
+      // Backend offline, fallback ke localStorage
     }
   }
 
@@ -113,22 +127,15 @@ export async function getPublicPengurus() {
  */
 export async function getAdminPengurus() {
   if (API_URL) {
-    try {
-      const res = await fetch(`${API_URL}/pengurus`, {
-        headers: authHeaders(),
-      });
-      if (res.status === 401) {
-        localStorage.removeItem("token");
-        window.location.href = "/masuk";
-        return [];
-      }
-      if (res.ok) {
-        const json = await res.json();
-        return json?.data || [];
-      }
-    } catch {
-      // Backend belum siap / offline, fallback ke localStorage
+    const res = await fetch(`${API_URL}/pengurus`, {
+      headers: authHeaders(),
+    });
+    handleAuthError(res);
+    if (!res.ok) {
+      throw new Error(await parseErrorMessage(res, "Gagal memuat data pengurus dari server."));
     }
+    const json = await res.json();
+    return json?.data || [];
   }
 
   const local = getLocalList();
@@ -140,23 +147,20 @@ export async function getAdminPengurus() {
  */
 export async function createPengurus(formData) {
   if (API_URL) {
-    try {
-      const res = await fetch(`${API_URL}/pengurus`, {
-        method: "POST",
-        headers: authHeaders(),
-        body: formData,
-      });
-      if (res.ok) {
-        const json = await res.json();
-        return { isRemote: true, ...json };
-      }
-      // Jika endpoint 404 / 500, lemparkan ke fallback mock
-    } catch {
-      // Fallback
+    const res = await fetch(`${API_URL}/pengurus`, {
+      method: "POST",
+      headers: authHeaders(),
+      body: formData,
+    });
+    handleAuthError(res);
+    if (!res.ok) {
+      throw new Error(await parseErrorMessage(res, "Gagal menambahkan data pengurus."));
     }
+    const json = await res.json();
+    return { isRemote: true, ...json };
   }
 
-  // Simpan ke localStorage mock
+  // Mode demo: simpan ke localStorage
   const list = getLocalList();
   let fotoData = null;
   const fotoFile = formData.get("foto");
@@ -179,7 +183,7 @@ export async function createPengurus(formData) {
 
   return {
     isRemote: false,
-    message: "Data pengurus berhasil ditambahkan (Tersimpan di Penyimpanan Frontend).",
+    message: "Data pengurus berhasil ditambahkan (mode demo).",
     data: newItem,
   };
 }
@@ -189,19 +193,17 @@ export async function createPengurus(formData) {
  */
 export async function updatePengurus(id, formData) {
   if (API_URL) {
-    try {
-      const res = await fetch(`${API_URL}/pengurus/${id}`, {
-        method: "POST",
-        headers: authHeaders(),
-        body: formData,
-      });
-      if (res.ok) {
-        const json = await res.json();
-        return { isRemote: true, ...json };
-      }
-    } catch {
-      // Fallback
+    const res = await fetch(`${API_URL}/pengurus/${id}`, {
+      method: "POST",
+      headers: authHeaders(),
+      body: formData,
+    });
+    handleAuthError(res);
+    if (!res.ok) {
+      throw new Error(await parseErrorMessage(res, "Gagal memperbarui data pengurus."));
     }
+    const json = await res.json();
+    return { isRemote: true, ...json };
   }
 
   const list = getLocalList();
@@ -231,7 +233,7 @@ export async function updatePengurus(id, formData) {
 
   return {
     isRemote: false,
-    message: "Data pengurus berhasil diperbarui (Tersimpan di Penyimpanan Frontend).",
+    message: "Data pengurus berhasil diperbarui (mode demo).",
     data: updatedItem,
   };
 }
@@ -241,18 +243,16 @@ export async function updatePengurus(id, formData) {
  */
 export async function deletePengurus(id) {
   if (API_URL) {
-    try {
-      const res = await fetch(`${API_URL}/pengurus/${id}`, {
-        method: "DELETE",
-        headers: authHeaders(),
-      });
-      if (res.ok) {
-        const json = await res.json();
-        return { isRemote: true, ...json };
-      }
-    } catch {
-      // Fallback
+    const res = await fetch(`${API_URL}/pengurus/${id}`, {
+      method: "DELETE",
+      headers: authHeaders(),
+    });
+    handleAuthError(res);
+    if (!res.ok) {
+      throw new Error(await parseErrorMessage(res, "Gagal menghapus pengurus."));
     }
+    const json = await res.json();
+    return { isRemote: true, ...json };
   }
 
   const list = getLocalList();
@@ -266,9 +266,22 @@ export async function deletePengurus(id) {
 }
 
 /**
- * Reset data mock ke kondisi awal
+ * Reset data ke kondisi awal (backend DB atau localStorage demo)
  */
-export function resetPengurusToDefault() {
+export async function resetPengurusToDefault() {
+  if (API_URL) {
+    const res = await fetch(`${API_URL}/pengurus/reset-default`, {
+      method: "POST",
+      headers: authHeaders(),
+    });
+    handleAuthError(res);
+    if (!res.ok) {
+      throw new Error(await parseErrorMessage(res, "Gagal mereset data pengurus."));
+    }
+    const json = await res.json();
+    return json?.data || [];
+  }
+
   localStorage.setItem(STORAGE_KEY, JSON.stringify(DEFAULT_PENGURUS));
   return DEFAULT_PENGURUS;
 }

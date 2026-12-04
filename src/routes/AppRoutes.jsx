@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
-import { getUser } from "../services/authService";
+import { getToken, getUser } from "../services/authService";
 import ScrollToTop from "../components/common/ScrollToTop";
 
 // ── Layouts (eager — always needed) ──────────────────────────────────────────
@@ -78,12 +78,45 @@ function PageLoader() {
  * Jika role belum diketahui (null / belum load), biarkan masuk dulu —
  * backend sudah menjaga keamanan di sisi server.
  */
-function AdminRoute({ children }) {
+function StaffRoute({ children }) {
+  const token = getToken();
   const user = getUser();
 
-  // Hanya blokir jika role EKSPLISIT bukan administrator
-  if (user && user.role && user.role !== "administrator") {
-    return <Navigate to="/dashboard/pengguna" replace />;
+  if (!token || !user) {
+    return <Navigate to="/masuk" replace />;
+  }
+
+  if (user.role === "muzakki") {
+    return <Navigate to="/muzakki/dashboard" replace />;
+  }
+
+  if (!["administrator", "operator"].includes(user.role)) {
+    return <Navigate to="/masuk" replace />;
+  }
+
+  return children;
+}
+
+function AdminRoute({ children }) {
+  const token = getToken();
+  const user = getUser();
+
+  if (!token || !user) {
+    return <Navigate to="/masuk" replace />;
+  }
+
+  if (user.role !== "administrator") {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  return children;
+}
+
+function MuzakkiRoute({ children }) {
+  const muzakkiToken = localStorage.getItem("muzakki_token");
+
+  if (!muzakkiToken) {
+    return <Navigate to="/muzakki/masuk" replace />;
   }
 
   return children;
@@ -159,6 +192,11 @@ export default function AppRoutes() {
               element={<HitungZakatPage />}
             />
 
+            <Route
+              path="/kalkulator"
+              element={<Navigate to="/hitung-zakat" replace />}
+            />
+
             {/* =========================================
                 PENDAFTARAN MUZAKKI
             ========================================== */}
@@ -196,7 +234,15 @@ export default function AppRoutes() {
 
           <Route path="/muzakki/masuk" element={<MuzakkiLoginPage />} />
 
-          <Route path="/muzakki" element={<MuzakkiLayout />}>
+          <Route
+            path="/muzakki"
+            element={
+              <MuzakkiRoute>
+                <MuzakkiLayout />
+              </MuzakkiRoute>
+            }
+          >
+            <Route index element={<Navigate to="/muzakki/dashboard" replace />} />
             <Route path="dashboard" element={<MuzakkiDashboard />} />
             <Route path="profil" element={<ProfilSaya />} />
             <Route path="kartu" element={<KartuMuzakki />} />
@@ -214,7 +260,11 @@ export default function AppRoutes() {
           ========================================== */}
           <Route
             path="/dashboard"
-            element={<DashboardLayout />}
+            element={
+              <StaffRoute>
+                <DashboardLayout />
+              </StaffRoute>
+            }
           >
             <Route
               index
@@ -284,7 +334,11 @@ export default function AppRoutes() {
 
             <Route
               path="pengguna"
-              element={<Pengguna />}
+              element={
+                <AdminRoute>
+                  <Pengguna />
+                </AdminRoute>
+              }
             />
 
             <Route
@@ -343,6 +397,8 @@ export default function AppRoutes() {
             />
 
           </Route>
+
+          <Route path="*" element={<Navigate to="/" replace />} />
 
         </Routes>
       </Suspense>

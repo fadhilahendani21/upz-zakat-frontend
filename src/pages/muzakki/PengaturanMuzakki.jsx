@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Lock,
   Bell,
@@ -7,9 +7,13 @@ import {
   Eye,
   EyeOff,
 } from "lucide-react";
+import { updateMuzakkiPassword } from "../../services/muzakkiPortalService";
 
 export default function PengaturanMuzakki() {
   const [showPassword, setShowPassword] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [passwordFeedback, setPasswordFeedback] = useState({ type: "", message: "" });
+  const [notifFeedback, setNotifFeedback] = useState("");
 
   const [passwordData, setPasswordData] = useState({
     current: "",
@@ -17,27 +21,63 @@ export default function PengaturanMuzakki() {
     confirm: "",
   });
 
-  const [notifications, setNotifications] = useState({
-    email: true,
-    whatsapp: true,
-    reminder: false,
+  const [notifications, setNotifications] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("muzakki_notifications") || "null");
+      return saved && typeof saved === "object"
+        ? { email: true, whatsapp: true, reminder: false, ...saved }
+        : { email: true, whatsapp: true, reminder: false };
+    } catch {
+      return { email: true, whatsapp: true, reminder: false };
+    }
   });
 
-  const handleChangePassword = (e) => {
-    e.preventDefault();
+  useEffect(() => {
+    if (!notifFeedback) return;
+    const t = setTimeout(() => setNotifFeedback(""), 3500);
+    return () => clearTimeout(t);
+  }, [notifFeedback]);
 
-    if (passwordData.new !== passwordData.confirm) {
-      alert("Password baru dan konfirmasi tidak cocok!");
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    setPasswordFeedback({ type: "", message: "" });
+
+    if (passwordData.new.length < 6) {
+      setPasswordFeedback({ type: "error", message: "Password baru minimal 6 karakter." });
       return;
     }
 
-    alert("Password berhasil diubah!");
+    if (passwordData.new !== passwordData.confirm) {
+      setPasswordFeedback({ type: "error", message: "Password baru dan konfirmasi tidak cocok!" });
+      return;
+    }
 
-    setPasswordData({
-      current: "",
-      new: "",
-      confirm: "",
-    });
+    setSavingPassword(true);
+    try {
+      const res = await updateMuzakkiPassword({
+        current_password: passwordData.current,
+        new_password: passwordData.new,
+        new_password_confirmation: passwordData.confirm,
+      });
+
+      setPasswordFeedback({
+        type: "success",
+        message: res.message || "Password berhasil diubah!",
+      });
+
+      setPasswordData({
+        current: "",
+        new: "",
+        confirm: "",
+      });
+    } catch (err) {
+      setPasswordFeedback({
+        type: "error",
+        message: err.message || "Gagal mengubah password.",
+      });
+    } finally {
+      setSavingPassword(false);
+    }
   };
 
   const handleSaveNotifications = () => {
@@ -46,7 +86,7 @@ export default function PengaturanMuzakki() {
       JSON.stringify(notifications)
     );
 
-    alert("Pengaturan notifikasi berhasil disimpan!");
+    setNotifFeedback("Pengaturan notifikasi berhasil disimpan.");
   };
 
   return (
@@ -80,6 +120,17 @@ export default function PengaturanMuzakki() {
             onSubmit={handleChangePassword}
             className="space-y-3.5"
           >
+            {passwordFeedback.message && (
+              <div
+                className={`rounded-lg border px-3 py-2 text-xs sm:text-sm ${
+                  passwordFeedback.type === "error"
+                    ? "border-red-200 bg-red-50 text-red-700"
+                    : "border-emerald-200 bg-emerald-50 text-emerald-700"
+                }`}
+              >
+                {passwordFeedback.message}
+              </div>
+            )}
             {/* Password Lama */}
             <div>
               <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5">
@@ -163,9 +214,10 @@ export default function PengaturanMuzakki() {
 
             <button
               type="submit"
-              className="w-full px-4 py-2.5 bg-emerald-600 text-white text-sm rounded-lg hover:bg-emerald-700 transition font-medium"
+              disabled={savingPassword}
+              className="w-full px-4 py-2.5 bg-emerald-600 text-white text-sm rounded-lg hover:bg-emerald-700 disabled:opacity-60 transition font-medium"
             >
-              Ubah Password
+              {savingPassword ? "Menyimpan..." : "Ubah Password"}
             </button>
           </form>
         </div>
@@ -287,6 +339,12 @@ export default function PengaturanMuzakki() {
                 <div className="absolute top-0.5 left-0.5 w-5 h-5 bg-white border border-gray-300 rounded-full transition-transform peer-checked:translate-x-5 peer-checked:border-white" />
               </label>
             </div>
+
+            {notifFeedback && (
+              <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+                {notifFeedback}
+              </div>
+            )}
 
             <button
               type="button"

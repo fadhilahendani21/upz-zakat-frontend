@@ -10,6 +10,10 @@ function authHeaders() {
 }
 
 async function request(method, path, body) {
+  if (!API_URL) {
+    throw new Error("API URL belum dikonfigurasi.");
+  }
+
   const res = await fetch(`${API_URL}${path}`, {
     method,
     headers: authHeaders(),
@@ -18,10 +22,12 @@ async function request(method, path, body) {
 
   if (res.status === 401) {
     localStorage.removeItem("token");
+    localStorage.removeItem("user");
     window.location.href = "/masuk";
+    throw new Error("Sesi habis. Silakan login kembali.");
   }
 
-  const json = await res.json();
+  const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json?.message ?? "Terjadi kesalahan pada server.");
   return json;
 }

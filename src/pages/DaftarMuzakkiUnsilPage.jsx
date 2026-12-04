@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import {
   UserRound,
@@ -30,35 +30,11 @@ import {
   hitungZakatFitrah,
   getZakatConfig,
 } from "../services/zakatService";
-import { registerPublicMuzakki, getPublicMuzakki } from "../services/muzakkiService";
+import { registerPublicMuzakki } from "../services/muzakkiService";
 
 const FAKULTAS_LIST = Object.keys(FAKULTAS_JURUSAN_UNSIL);
 
 export default function DaftarMuzakkiUnsilPage() {
-  // =========================================================
-  // STATE MUZAKKI TERDAFTAR DARI DATABASE (UNTUK FILTERING)
-  // =========================================================
-  const [registeredMuzakkiList, setRegisteredMuzakkiList] = useState([]);
-  const [loadingRegistered, setLoadingRegistered] = useState(true);
-
-  useEffect(() => {
-    fetchExistingMuzakki();
-  }, []);
-
-  // Fungsi untuk fetch data muzakki terdaftar
-  const fetchExistingMuzakki = async () => {
-    try {
-      const res = await getPublicMuzakki();
-      if (res && res.data) {
-        setRegisteredMuzakkiList(res.data);
-      }
-    } catch (err) {
-      console.error("Gagal memuat data muzakki:", err);
-    } finally {
-      setLoadingRegistered(false);
-    }
-  };
-
   // =========================================================
   // STATE PENCARIAN DATA PEGAWAI (NIP + TANGGAL LAHIR)
   // =========================================================
@@ -458,54 +434,6 @@ export default function DaftarMuzakkiUnsilPage() {
       return;
     }
 
-    // Cek apakah NIP sudah terdaftar
-    const nipExists = registeredMuzakkiList.some(
-      (m) => m.nip && m.nip.replace(/\D/g, "") === dataPegawai.nip.replace(/\D/g, "")
-    );
-    if (nipExists) {
-      setFormError(`NIP ${dataPegawai.nip} sudah terdaftar sebagai Muzakki. Silakan gunakan NIP lain.`);
-      setShowErrorModal(true);
-      window.scrollTo({ top: 200, behavior: "smooth" });
-      return;
-    }
-
-    // Cek apakah nomor HP sudah terdaftar
-    if (dataPegawai.noHp && dataPegawai.noHp.trim()) {
-      const hpExists = registeredMuzakkiList.some(
-        (m) => m.no_hp && m.no_hp.replace(/\D/g, "") === dataPegawai.noHp.replace(/\D/g, "")
-      );
-      if (hpExists) {
-        setFormError(`Nomor HP ${dataPegawai.noHp} sudah terdaftar sebagai Muzakki. Silakan gunakan nomor HP lain atau hubungi admin jika ini nomor Anda.`);
-        setShowErrorModal(true);
-        window.scrollTo({ top: 200, behavior: "smooth" });
-        return;
-      }
-    }
-
-    // Cek apakah email sudah terdaftar
-    if (dataPegawai.email && dataPegawai.email.trim()) {
-      const emailExists = registeredMuzakkiList.some(
-        (m) => m.email && m.email.toLowerCase().trim() === dataPegawai.email.toLowerCase().trim()
-      );
-      if (emailExists) {
-        setFormError(`Email ${dataPegawai.email} sudah terdaftar sebagai Muzakki. Silakan gunakan email lain atau hubungi admin jika ini email Anda.`);
-        setShowErrorModal(true);
-        window.scrollTo({ top: 200, behavior: "smooth" });
-        return;
-      }
-    }
-
-    // Cek apakah sudah pernah daftar dengan nama (sebagai Muzakki Umum)
-    const namaExists = registeredMuzakkiList.some(
-      (m) => m.nama && m.nama.toLowerCase().trim() === dataPegawai.nama.toLowerCase().trim()
-    );
-    if (namaExists) {
-      setFormError(`Nama "${dataPegawai.nama}" sudah terdaftar sebagai Muzakki. Jika Anda sudah terdaftar sebelumnya, tidak perlu mendaftar ulang.`);
-      setShowErrorModal(true);
-      window.scrollTo({ top: 200, behavior: "smooth" });
-      return;
-    }
-
     if (!dataPegawai.unit.trim()) {
       setFormError("Fakultas / Unit Kerja wajib diisi.");
       window.scrollTo({ top: 200, behavior: "smooth" });
@@ -588,11 +516,11 @@ export default function DaftarMuzakkiUnsilPage() {
 
       // Reset form setelah sukses
       resetForm();
-
-      // Refresh data muzakki list untuk update dropdown pencarian
-      await fetchExistingMuzakki();
     } catch (err) {
       setFormError(err.message || "Gagal mengirim pendaftaran. Silakan coba lagi.");
+      if (err?.status === 422 || (err?.message && err.message.toLowerCase().includes("sudah terdaftar"))) {
+        setShowErrorModal(true);
+      }
     } finally {
       setSubmitting(false);
     }

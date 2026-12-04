@@ -7,12 +7,18 @@ import {
   Building2,
   CheckCircle,
 } from "lucide-react";
+import { submitMuzakkiBayar } from "../../services/muzakkiPortalService";
+import { useSettings } from "../../services/settingService";
 
 export default function TunaikanZakat() {
+  const settings = useSettings();
   const [activeMethod, setActiveMethod] = useState("potong-gaji");
   const [amount, setAmount] = useState("");
   const [jenisZakat, setJenisZakat] = useState("Zakat Penghasilan");
   const [catatan, setCatatan] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitResult, setSubmitResult] = useState(null);
+  const [submitError, setSubmitError] = useState("");
 
   // =====================================================
   // METODE PEMBAYARAN
@@ -49,19 +55,21 @@ export default function TunaikanZakat() {
   ];
 
   // =====================================================
-  // REKENING BANK
+  // REKENING BANK (DARI PENGATURAN LEMBAGA)
   // =====================================================
   const bankAccounts = [
     {
-      bank: "Bank Syariah Indonesia (BSI)",
-      norek: "1234567890",
-      atas: "UPZ Universitas Siliwangi",
+      bank: settings?.profil?.rekeningUtamaBank || "Bank Syariah Indonesia (BSI)",
+      norek: settings?.profil?.rekeningUtamaNo || "7123456789",
+      atas: settings?.profil?.rekeningUtamaAn || "UPZ Universitas Siliwangi",
     },
-    {
-      bank: "Bank Mandiri Syariah",
-      norek: "9876543210",
-      atas: "UPZ UNSIL",
-    },
+    ...(settings?.profil?.rekeningInfaqNo
+      ? [{
+          bank: settings.profil.rekeningInfaqBank || "Bank Syariah Indonesia (BSI)",
+          norek: settings.profil.rekeningInfaqNo,
+          atas: settings.profil.rekeningInfaqAn || "Infaq UPZ Unsil",
+        }]
+      : []),
   ];
 
   // =====================================================
@@ -78,11 +86,14 @@ export default function TunaikanZakat() {
   // =====================================================
   // SUBMIT PEMBAYARAN
   // =====================================================
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setSubmitError("");
+    setSubmitResult(null);
 
-    if (!amount || Number(amount) <= 0) {
-      alert("Masukkan nominal zakat yang valid!");
+    const numericAmount = Number(amount);
+    if (!numericAmount || numericAmount < 10000) {
+      setSubmitError("Minimal nominal penunaian zakat adalah Rp 10.000.");
       return;
     }
 
@@ -90,12 +101,28 @@ export default function TunaikanZakat() {
       (method) => method.id === activeMethod
     );
 
-    alert(
-      `Pembayaran berhasil diproses!\n\n` +
-        `Jenis: ${jenisZakat}\n` +
-        `Nominal: ${formatRupiah(amount)}\n` +
-        `Metode: ${selectedMethod?.label || "-"}`
-    );
+    setSubmitting(true);
+    try {
+      const res = await submitMuzakkiBayar({
+        kategori: jenisZakat,
+        nominal: numericAmount,
+        metode: selectedMethod?.label || activeMethod,
+        keterangan: catatan,
+      });
+      setSubmitResult({
+        kode: res.data?.kode || "-",
+        jenis: jenisZakat,
+        nominal: numericAmount,
+        metode: selectedMethod?.label || activeMethod,
+        message: res.message,
+      });
+      setAmount("");
+      setCatatan("");
+    } catch (err) {
+      setSubmitError(err.message || "Gagal memproses pembayaran zakat.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -230,6 +257,23 @@ export default function TunaikanZakat() {
               </div>
 
               <form onSubmit={handleSubmit} className="space-y-4">
+                {submitError && (
+                  <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs sm:text-sm text-red-700">
+                    {submitError}
+                  </div>
+                )}
+
+                {submitResult && (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs sm:text-sm text-emerald-800 space-y-1">
+                    <p className="font-semibold">
+                      {submitResult.message || "Permohonan pembayaran berhasil dicatat."}
+                    </p>
+                    <p>
+                      Kode Transaksi: <span className="font-mono font-bold">{submitResult.kode}</span> · {submitResult.jenis} ({formatRupiah(submitResult.nominal)})
+                    </p>
+                  </div>
+                )}
+
                 {/* JENIS ZAKAT */}
                 <div>
                   <label className="mb-1.5 block text-xs font-medium text-gray-700 sm:text-sm">
@@ -469,10 +513,11 @@ export default function TunaikanZakat() {
                 {/* SUBMIT */}
                 <button
                   type="submit"
-                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-emerald-700 active:scale-[0.99]"
+                  disabled={submitting}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-emerald-700 active:scale-[0.99] disabled:opacity-60"
                 >
                   <HandCoins size={17} />
-                  Proses Pembayaran
+                  {submitting ? "Memproses..." : "Proses Pembayaran"}
                 </button>
               </form>
             </div>

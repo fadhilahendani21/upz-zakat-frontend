@@ -33,6 +33,14 @@ function StatusBadge({ status }) {
   return null;
 }
 
+function getItemNominal(item) {
+  return Number(item?.zakat ?? item?.nominal ?? 0);
+}
+
+function getItemLabel(item) {
+  return item?.jenis || item?.komponen || "Zakat";
+}
+
 // ── Modal Detail + Approve/Reject ─────────────────────────────────────────────
 function ReviewModal({ item, onClose, onDone }) {
   const [catatan, setCatatan] = useState("");
@@ -66,8 +74,8 @@ function ReviewModal({ item, onClose, onDone }) {
     }
   }
 
-  const totalLama  = (item.kesepakatan_lama  || []).reduce((s, x) => s + Number(x.nominal || 0), 0);
-  const totalBaru  = (item.perubahan_diajukan || []).reduce((s, x) => s + Number(x.nominal || 0), 0);
+  const totalLama  = (item.kesepakatan_lama  || []).reduce((s, x) => s + getItemNominal(x), 0);
+  const totalBaru  = (item.perubahan_diajukan || []).reduce((s, x) => s + getItemNominal(x), 0);
   const selisih    = totalBaru - totalLama;
 
   return (
@@ -109,8 +117,8 @@ function ReviewModal({ item, onClose, onDone }) {
                 ? <p className="text-xs text-slate-400 italic">Tidak ada data</p>
                 : (item.kesepakatan_lama || []).map((k, i) => (
                   <div key={i} className="text-xs">
-                    <span className="font-medium text-slate-700">{k.jenis}</span>
-                    <span className="text-slate-400"> — {formatRp(k.nominal)} / {FREKUENSI_LABEL[k.frekuensi] || k.frekuensi}</span>
+                    <span className="font-medium text-slate-700">{getItemLabel(k)}</span>
+                    <span className="text-slate-400"> — {formatRp(getItemNominal(k))}{k.frekuensi ? ` / ${FREKUENSI_LABEL[k.frekuensi] || k.frekuensi}` : ""}</span>
                   </div>
                 ))
               }
@@ -122,8 +130,8 @@ function ReviewModal({ item, onClose, onDone }) {
               <p className="text-[11px] font-semibold text-emerald-600 uppercase tracking-wide">Perubahan Diajukan</p>
               {(item.perubahan_diajukan || []).map((k, i) => (
                 <div key={i} className="text-xs">
-                  <span className="font-medium text-slate-700">{k.jenis}</span>
-                  <span className="text-slate-400"> — {formatRp(k.nominal)} / {FREKUENSI_LABEL[k.frekuensi] || k.frekuensi}</span>
+                  <span className="font-medium text-slate-700">{getItemLabel(k)}</span>
+                  <span className="text-slate-400"> — {formatRp(getItemNominal(k))}{k.frekuensi ? ` / ${FREKUENSI_LABEL[k.frekuensi] || k.frekuensi}` : ""}</span>
                 </div>
               ))}
               <p className="text-xs font-semibold text-emerald-700 pt-1 border-t border-emerald-100">
@@ -298,8 +306,8 @@ export default function ZakatRequests() {
         ) : (
           <div className="divide-y divide-slate-100">
             {requests.map((req) => {
-              const totalBaru = (req.perubahan_diajukan || []).reduce((s, x) => s + Number(x.nominal || 0), 0);
-              const totalLama = (req.kesepakatan_lama  || []).reduce((s, x) => s + Number(x.nominal || 0), 0);
+              const totalBaru = (req.perubahan_diajukan || []).reduce((s, x) => s + getItemNominal(x), 0);
+              const totalLama = (req.kesepakatan_lama  || []).reduce((s, x) => s + getItemNominal(x), 0);
               const selisih   = totalBaru - totalLama;
               return (
                 <div
@@ -317,7 +325,7 @@ export default function ZakatRequests() {
                     </div>
                     <div className="text-[11px] text-slate-500">
                       Diajukan:{" "}
-                      {(req.perubahan_diajukan || []).map((k) => k.jenis).join(", ")}
+                      {(req.perubahan_diajukan || []).map((k) => getItemLabel(k)).join(", ")}
                       {" · "}
                       <span className="font-semibold">{formatRp(totalBaru)}</span>
                       {selisih !== 0 && (

@@ -9,11 +9,22 @@ export default function KartuNPWZ() {
   const npwz = user.npwz || "BELUM TERDAFTAR";
 
   const handleDownload = () => {
-    alert("Fitur download kartu NPWZ akan segera tersedia");
+    window.print();
   };
 
-  const handleShare = () => {
-    alert("Fitur share kartu NPWZ akan segera tersedia");
+  const handleShare = async () => {
+    const shareText = `Kartu NPWZ UPZ UNSIL - ${nama} (${npwz})`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "Kartu NPWZ UPZ UNSIL", text: shareText });
+        return;
+      } catch {
+        // user cancelled
+      }
+    }
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(shareText).catch(() => {});
+    }
   };
 
   return (

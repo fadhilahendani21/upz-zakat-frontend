@@ -224,19 +224,45 @@ function ModalDetail({ muzakki, onClose }) {
           </div>
 
           {/* Komitmen Zakat */}
-          {muzakki.kesepakatan_zakat && typeof muzakki.kesepakatan_zakat === 'string' && (
+          {muzakki.kesepakatan_zakat && (
+            typeof muzakki.kesepakatan_zakat === "string" ||
+            (Array.isArray(muzakki.kesepakatan_zakat) && muzakki.kesepakatan_zakat.length > 0)
+          ) && (
             <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
               <h4 className="text-xs font-bold text-emerald-700 uppercase tracking-wider flex items-center gap-2">
                 <Sprout size={14} />
                 Komitmen Zakat
               </h4>
               <div className="space-y-2 text-sm">
-                {muzakki.kesepakatan_zakat.split(',').map((zakat, idx) => (
-                  <div key={idx} className="flex items-start gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 mt-1.5 shrink-0"></span>
-                    <span className="text-gray-700">{zakat.trim()}</span>
-                  </div>
-                ))}
+                {typeof muzakki.kesepakatan_zakat === "string"
+                  ? muzakki.kesepakatan_zakat.split(",").map((zakat, idx) => (
+                      <div key={idx} className="flex items-start gap-2">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 mt-1.5 shrink-0"></span>
+                        <span className="text-gray-700">{zakat.trim()}</span>
+                      </div>
+                    ))
+                  : muzakki.kesepakatan_zakat.map((item, idx) => {
+                      const label = item.jenis || item.komponen || muzakki.jenis_zakat || "Zakat";
+                      const nominalZakat = Number(item.zakat ?? item.nominal ?? 0);
+                      const detail =
+                        item.zakat !== undefined && item.nominal
+                          ? `2,5% dari Rp ${Number(item.nominal).toLocaleString("id-ID")}`
+                          : item.detail || (item.frekuensi ? `Frekuensi: ${item.frekuensi}` : "");
+                      return (
+                        <div key={idx} className="flex items-start justify-between gap-2 text-xs sm:text-sm">
+                          <div className="flex items-start gap-2">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 mt-1.5 shrink-0"></span>
+                            <div>
+                              <span className="font-medium text-gray-800">{label}</span>
+                              {detail && <span className="text-gray-500 text-xs block">{detail}</span>}
+                            </div>
+                          </div>
+                          <span className="font-semibold text-emerald-700 whitespace-nowrap">
+                            Rp {nominalZakat.toLocaleString("id-ID")}
+                          </span>
+                        </div>
+                      );
+                    })}
               </div>
             </div>
           )}
@@ -307,16 +333,67 @@ function ModalForm({ initial, onClose, onSaved }) {
     parsed.jurusan || FAKULTAS_JURUSAN_UNSIL[FAKULTAS_LIST[0]][0]
   );
 
-  // Multi-zakat selections (mirrors DaftarMuzakkiUnsilPage/DaftarMuzakkiUmumPage)
-  const [zakatSelections, setZakatSelections] = useState({
-    penghasilan: { selected: true, frekuensi: "bulanan", nominal: "250000" },
-    maal: { selected: false, frekuensi: "tahunan", nominal: "1500000" },
-    fitrah: { selected: false, frekuensi: "ramadan", jumlahJiwa: "1", nominalPerJiwa: "45000", nominal: "45000" },
+  // Multi-zakat selections (pre-filled saat edit jika kesepakatan_zakat / nominal tersedia)
+  const [zakatSelections, setZakatSelections] = useState(() => {
+    const base = {
+      penghasilan: { selected: !initial, frekuensi: "bulanan", nominal: "250000" },
+      maal: { selected: false, frekuensi: "tahunan", nominal: "1500000" },
+      fitrah: { selected: false, frekuensi: "ramadan", jumlahJiwa: "1", nominalPerJiwa: "45000", nominal: "45000" },
+    };
+
+    if (!initial) return base;
+
+    const list = Array.isArray(initial.kesepakatan_zakat) ? initial.kesepakatan_zakat : [];
+    if (list.length > 0) {
+      let componentZakatSum = 0;
+      for (const item of list) {
+        if (item.komponen !== undefined) {
+          componentZakatSum += Number(item.zakat ?? item.nominal ?? 0);
+          continue;
+        }
+        const key = String(item.key || item.jenis || "").toLowerCase();
+        const nom = Number(item.zakat ?? item.nominal ?? 0);
+        if (key.includes("maal")) {
+          base.maal = { selected: true, frekuensi: item.frekuensi || "tahunan", nominal: String(nom || 0) };
+        } else if (key.includes("fitrah")) {
+          const jiwa = Number(item.jumlah_jiwa || 1);
+          const perJiwa = Number(item.nominal_per_jiwa || (jiwa > 0 ? Math.round(nom / jiwa) : 45000));
+          base.fitrah = {
+            selected: true,
+            frekuensi: "ramadan",
+            jumlahJiwa: String(jiwa),
+            nominalPerJiwa: String(perJiwa || 45000),
+            nominal: String(nom || jiwa * perJiwa),
+          };
+        } else {
+          base.penghasilan = {
+            selected: true,
+            frekuensi: item.frekuensi || initial.frekuensi || "bulanan",
+            nominal: String(nom || 0),
+          };
+        }
+      }
+      if (componentZakatSum > 0) {
+        base.penghasilan = {
+          selected: true,
+          frekuensi: initial.frekuensi || "bulanan",
+          nominal: String(componentZakatSum),
+        };
+      }
+    } else if (Number(initial.nominal || 0) > 0) {
+      base.penghasilan = {
+        selected: true,
+        frekuensi: initial.frekuensi === "tahunan" ? "tahunan" : "bulanan",
+        nominal: String(Math.round(Number(initial.nominal))),
+      };
+    }
+
+    return base;
   });
 
-  const [metodePenyaluran, setMetodePenyaluran] = useState("transfer-bank");
-  const [pilihanBank, setPilihanBank] = useState("BSI");
-  const [pilihanEwallet, setPilihanEwallet] = useState("QRIS");
+  const [metodePenyaluran, setMetodePenyaluran] = useState(initial?.metode_pembayaran || "transfer-bank");
+  const [pilihanBank, setPilihanBank] = useState(initial?.pilihan_bank || "BSI");
+  const [pilihanEwallet, setPilihanEwallet] = useState(initial?.pilihan_ewallet || "QRIS");
 
   const [form, setForm] = useState({
     nama: initial?.nama ?? "",

@@ -3,13 +3,15 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   CreditCard,
   Globe,
   Search,
   TrendingUp,
+  XCircle,
 } from "lucide-react";
 import StatCard from "../../components/dashboard/StatCard";
-import { getDonasiOnline } from "../../services/donasiService";
+import { getDonasiOnline, verifyDonasi, rejectDonasi } from "../../services/donasiService";
 
 function formatRupiah(v) {
   return new Intl.NumberFormat("id-ID", {
@@ -31,46 +33,135 @@ const METODE_BADGE = {
   "E-Wallet":      "bg-pink-50 text-pink-700",
 };
 
+const STATUS_BADGE = {
+  menunggu_verifikasi: {
+    label: "Menunggu Verifikasi",
+    cls: "bg-amber-50 text-amber-700 border border-amber-200",
+    Icon: Clock,
+  },
+  terverifikasi: {
+    label: "Terverifikasi",
+    cls: "bg-emerald-50 text-emerald-700 border border-emerald-200",
+    Icon: CheckCircle2,
+  },
+  ditolak: {
+    label: "Ditolak",
+    cls: "bg-red-50 text-red-700 border border-red-200",
+    Icon: XCircle,
+  },
+};
+
+const STATUS_TABS = [
+  { key: "all", label: "Semua" },
+  { key: "menunggu_verifikasi", label: "Menunggu Verifikasi" },
+  { key: "terverifikasi", label: "Terverifikasi" },
+  { key: "ditolak", label: "Ditolak" },
+];
+
 export default function DonasiOnline() {
   const [data, setData]     = useState([]);
-  const [meta, setMeta]     = useState({ total: 0, total_nominal: 0, current_page: 1, last_page: 1 });
+  const [meta, setMeta]     = useState({ total: 0, total_nominal: 0, pending_count: 0, top_metode: "-", current_page: 1, last_page: 1 });
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [page, setPage]     = useState(1);
+  const [actingId, setActingId] = useState(null);
+  const [actionError, setActionError] = useState("");
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setActionError("");
     try {
-      const res = await getDonasiOnline({ search, page, perPage: 10 });
+      const res = await getDonasiOnline({ search, status: statusFilter, page, perPage: 10 });
       setData(res.data ?? []);
-      setMeta(res.meta ?? { total: 0, total_nominal: 0, current_page: 1, last_page: 1 });
+      setMeta(res.meta ?? { total: 0, total_nominal: 0, pending_count: 0, top_metode: "-", current_page: 1, last_page: 1 });
     } catch (err) {
       console.error(err);
+      setActionError(err.message || "Gagal memuat data donasi.");
     } finally {
       setLoading(false);
     }
-  }, [search, page]);
+  }, [search, statusFilter, page]);
 
   useEffect(() => {
     const t = setTimeout(fetchData, search ? 400 : 0);
     return () => clearTimeout(t);
   }, [fetchData, search]);
 
+  async function handleVerify(id) {
+    if (!window.confirm("Verifikasi donasi ini agar masuk ke saldo & laporan resmi?")) return;
+    setActingId(id);
+    setActionError("");
+    try {
+      await verifyDonasi(id);
+      await fetchData();
+    } catch (err) {
+      setActionError(err.message || "Gagal memverifikasi donasi.");
+    } finally {
+      setActingId(null);
+    }
+  }
+
+  async function handleReject(id) {
+    if (!window.confirm("Tolak transaksi donasi ini?")) return;
+    setActingId(id);
+    setActionError("");
+    try {
+      await rejectDonasi(id);
+      await fetchData();
+    } catch (err) {
+      setActionError(err.message || "Gagal menolak donasi.");
+    } finally {
+      setActingId(null);
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <StatCard icon={TrendingUp}  label="Total Donasi Diterima" value={formatRupiah(meta.total_nominal ?? 0)} color="emerald" loading={loading} />
-        <StatCard icon={CheckCircle2} label="Jumlah Transaksi"      value={`${meta.total ?? 0} Transaksi`}        color="brand"   loading={loading} />
-        <StatCard icon={CreditCard}  label="Metode Terbanyak"      value="Transfer Bank"                          color="purple"  loading={loading} />
+        <StatCard icon={TrendingUp}  label="Donasi Terverifikasi" value={formatRupiah(meta.total_nominal ?? 0)} color="emerald" loading={loading} />
+        <StatCard icon={Clock}       label="Menunggu Verifikasi"  value={`${meta.pending_count ?? 0} Transaksi`} color="amber"   loading={loading} />
+        <StatCard icon={CreditCard}  label="Metode Terbanyak"     value={meta.top_metode || "Transfer Bank"}    color="purple"  loading={loading} />
       </div>
+
+      {actionError && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {actionError}
+        </div>
+      )}
 
       {/* Table */}
       <div className="rounded-2xl border border-gray-200 bg-white shadow-sm overflow-hidden">
         {/* Toolbar */}
-        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-gray-100">
-          <h3 className="font-semibold text-gray-900">Riwayat Donasi Online</h3>
-          <div className="relative w-64">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4 border-b border-gray-100">
+          <div className="flex flex-wrap items-center gap-2">
+            {STATUS_TABS.map((tab) => {
+              const isActive = statusFilter === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => { setStatusFilter(tab.key); setPage(1); }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                    isActive
+                      ? "bg-brand-600 text-white shadow-xs"
+                      : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                  }`}
+                >
+                  {tab.label}
+                  {tab.key === "menunggu_verifikasi" && (meta.pending_count ?? 0) > 0 && (
+                    <span className={`ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] ${
+                      isActive ? "bg-white/20 text-white" : "bg-amber-200 text-amber-800"
+                    }`}>
+                      {meta.pending_count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <div className="relative w-full sm:w-64">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               type="text"
@@ -83,7 +174,7 @@ export default function DonasiOnline() {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="min-w-[800px] w-full text-left border-collapse">
+          <table className="min-w-[960px] w-full text-left border-collapse">
             <thead className="bg-gray-50 text-xs font-semibold uppercase tracking-wide text-gray-600">
               <tr>
                 <th className="px-5 py-3">Kode</th>
@@ -92,54 +183,93 @@ export default function DonasiOnline() {
                 <th className="px-5 py-3">Program</th>
                 <th className="px-5 py-3">Keterangan</th>
                 <th className="px-5 py-3">Metode</th>
+                <th className="px-5 py-3">Status</th>
                 <th className="px-5 py-3 text-right">Nominal</th>
+                <th className="px-5 py-3 text-right">Aksi</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="px-5 py-12 text-center">
+                  <td colSpan={9} className="px-5 py-12 text-center">
                     <div className="w-7 h-7 border-2 border-gray-200 border-t-brand-500 rounded-full animate-spin mx-auto" />
                     <p className="text-gray-400 text-sm mt-3">Memuat data donasi...</p>
                   </td>
                 </tr>
               ) : data.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-5 py-16 text-center">
+                  <td colSpan={9} className="px-5 py-16 text-center">
                     <Globe size={36} className="mx-auto text-gray-200 mb-3" />
-                    <p className="text-sm text-gray-500">Belum ada donasi online yang masuk.</p>
-                    <p className="text-xs text-gray-400 mt-1">Donasi akan muncul di sini setelah publik mengisi form di halaman /donasi</p>
+                    <p className="text-sm text-gray-500">Belum ada donasi online untuk filter ini.</p>
+                    <p className="text-xs text-gray-400 mt-1">Donasi akan muncul di sini setelah publik mengisi form di halaman /donasi atau /zakat</p>
                   </td>
                 </tr>
-              ) : data.map((row) => (
-                <tr key={row.id} className="border-t border-gray-100 hover:bg-gray-50/50 transition-colors">
-                  <td className="px-5 py-3.5 font-mono text-xs font-semibold text-brand-700">{row.kode}</td>
-                  <td className="px-5 py-3.5 text-sm text-gray-600">{formatTgl(row.tanggal)}</td>
-                  <td className="px-5 py-3.5">
-                    <span className="inline-flex rounded-full bg-brand-50 px-2.5 py-1 text-[11px] font-semibold text-brand-700">
-                      {row.kategori}
-                    </span>
-                  </td>
-                  <td className="px-5 py-3.5">
-                    {row.program_nama ? (
-                      <span className="inline-flex rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
-                        {row.program_nama}
+              ) : data.map((row) => {
+                const statusInfo = STATUS_BADGE[row.status] ?? STATUS_BADGE.terverifikasi;
+                const StatusIcon = statusInfo.Icon;
+                const isPending = row.status === "menunggu_verifikasi";
+                const isBusy = actingId === row.id;
+
+                return (
+                  <tr key={row.id} className="border-t border-gray-100 hover:bg-gray-50/50 transition-colors">
+                    <td className="px-5 py-3.5 font-mono text-xs font-semibold text-brand-700">{row.kode}</td>
+                    <td className="px-5 py-3.5 text-sm text-gray-600">{formatTgl(row.tanggal)}</td>
+                    <td className="px-5 py-3.5">
+                      <span className="inline-flex rounded-full bg-brand-50 px-2.5 py-1 text-[11px] font-semibold text-brand-700">
+                        {row.kategori}
                       </span>
-                    ) : (
-                      <span className="text-xs text-gray-400">Umum</span>
-                    )}
-                  </td>
-                  <td className="px-5 py-3.5 text-sm text-gray-500 max-w-[200px] truncate">{row.deskripsi ?? "-"}</td>
-                  <td className="px-5 py-3.5">
-                    <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                      METODE_BADGE[row.metode] ?? "bg-gray-100 text-gray-600"
-                    }`}>
-                      {row.metode ?? "-"}
-                    </span>
-                  </td>
-                  <td className="px-5 py-3.5 text-right font-bold text-emerald-700">{formatRupiah(row.nominal)}</td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="px-5 py-3.5">
+                      {row.program_nama ? (
+                        <span className="inline-flex rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
+                          {row.program_nama}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-gray-400">Umum</span>
+                      )}
+                    </td>
+                    <td className="px-5 py-3.5 text-sm text-gray-500 max-w-[200px] truncate">{row.deskripsi ?? "-"}</td>
+                    <td className="px-5 py-3.5">
+                      <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                        METODE_BADGE[row.metode] ?? "bg-gray-100 text-gray-600"
+                      }`}>
+                        {row.metode ?? "-"}
+                      </span>
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${statusInfo.cls}`}>
+                        <StatusIcon size={12} />
+                        {statusInfo.label}
+                      </span>
+                    </td>
+                    <td className="px-5 py-3.5 text-right font-bold text-emerald-700">{formatRupiah(row.nominal)}</td>
+                    <td className="px-5 py-3.5 text-right">
+                      {isPending ? (
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleVerify(row.id)}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 transition"
+                          >
+                            Verifikasi
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleReject(row.id)}
+                            className="px-2.5 py-1 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs font-semibold hover:bg-red-100 disabled:opacity-50 transition"
+                          >
+                            Tolak
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-gray-400">-</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   FileText,
   Download,
@@ -6,12 +6,34 @@ import {
   TrendingUp,
   PieChart,
 } from "lucide-react";
+import { getMuzakkiTransaksi } from "../../services/muzakkiPortalService";
+
+const DEFAULT_MONTHS_CHART = [
+  { bulan: "Jan", nominal: 0 },
+  { bulan: "Feb", nominal: 0 },
+  { bulan: "Mar", nominal: 0 },
+  { bulan: "Apr", nominal: 0 },
+  { bulan: "Mei", nominal: 0 },
+  { bulan: "Jun", nominal: 0 },
+  { bulan: "Jul", nominal: 0 },
+  { bulan: "Agu", nominal: 0 },
+  { bulan: "Sep", nominal: 0 },
+  { bulan: "Okt", nominal: 0 },
+  { bulan: "Nov", nominal: 0 },
+  { bulan: "Des", nominal: 0 },
+];
 
 export default function LaporanZakat() {
-  const [selectedYear, setSelectedYear] = useState("2025");
+  const currentYear = new Date().getFullYear();
+  const [selectedYear, setSelectedYear] = useState(String(currentYear));
   const [selectedMonth, setSelectedMonth] = useState("all");
+  const [transactions, setTransactions] = useState([]);
+  const [apiSummary, setApiSummary] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [infoMsg, setInfoMsg] = useState("");
 
-  const years = ["2025", "2024", "2023"];
+  const years = [String(currentYear), String(currentYear - 1), String(currentYear - 2)];
 
   const months = [
     { value: "all", label: "Semua Bulan" },
@@ -29,28 +51,55 @@ export default function LaporanZakat() {
     { value: "12", label: "Desember" },
   ];
 
-  const summary = {
-    totalZakat: 6000000,
-    totalTransaksi: 12,
-    zakatPenghasilan: 6000000,
-    zakatMaal: 0,
-    zakatFitrah: 0,
-  };
+  useEffect(() => {
+    let active = true;
+    async function loadLaporan() {
+      setLoading(true);
+      setErrorMsg("");
+      try {
+        const res = await getMuzakkiTransaksi({
+          tahun: selectedYear,
+          bulan: selectedMonth,
+        });
+        if (!active) return;
+        setTransactions(Array.isArray(res?.data) ? res.data : []);
+        setApiSummary(res?.summary || null);
+      } catch (err) {
+        if (!active) return;
+        setErrorMsg(err.message || "Gagal memuat laporan zakat.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    loadLaporan();
+    return () => { active = false; };
+  }, [selectedYear, selectedMonth]);
 
-  const monthlyData = [
-    { bulan: "Jan", nominal: 500000 },
-    { bulan: "Feb", nominal: 500000 },
-    { bulan: "Mar", nominal: 500000 },
-    { bulan: "Apr", nominal: 500000 },
-    { bulan: "Mei", nominal: 500000 },
-    { bulan: "Jun", nominal: 500000 },
-    { bulan: "Jul", nominal: 500000 },
-    { bulan: "Agu", nominal: 500000 },
-    { bulan: "Sep", nominal: 500000 },
-    { bulan: "Okt", nominal: 0 },
-    { bulan: "Nov", nominal: 0 },
-    { bulan: "Des", nominal: 0 },
-  ];
+  const summary = useMemo(() => {
+    const perJenis = apiSummary?.per_jenis || [];
+    let penghasilan = 0;
+    let maal = 0;
+    let fitrah = 0;
+    for (const row of perJenis) {
+      const jenis = String(row.jenis || "").toLowerCase();
+      if (jenis.includes("maal")) maal += Number(row.total || 0);
+      else if (jenis.includes("fitrah")) fitrah += Number(row.total || 0);
+      else penghasilan += Number(row.total || 0);
+    }
+    const total = Number(apiSummary?.total_zakat || 0);
+    return {
+      totalZakat: total,
+      totalTransaksi: Number(apiSummary?.total_transaksi || 0),
+      zakatPenghasilan: penghasilan,
+      zakatMaal: maal,
+      zakatFitrah: fitrah,
+      pctPenghasilan: total > 0 ? Math.round((penghasilan / total) * 100) : 0,
+      pctMaal: total > 0 ? Math.round((maal / total) * 100) : 0,
+      pctFitrah: total > 0 ? Math.round((fitrah / total) * 100) : 0,
+    };
+  }, [apiSummary]);
+
+  const monthlyData = apiSummary?.per_bulan?.length ? apiSummary.per_bulan : DEFAULT_MONTHS_CHART;
 
   const formatRupiah = (amount) => {
     return new Intl.NumberFormat("id-ID", {
@@ -60,28 +109,71 @@ export default function LaporanZakat() {
     }).format(amount);
   };
 
+  const exportCsv = () => {
+    const header = ["Kode", "Tanggal", "Jenis Zakat", "Periode", "Metode", "Nominal", "Status"];
+    const rows = transactions.map((t) => [
+      t.kode || t.id,
+      t.tanggal || "-",
+      t.jenis_zakat || t.jenis || "-",
+      t.periode || "-",
+      t.metode || "-",
+      t.nominal || 0,
+      t.status || "-",
+    ]);
+    const csv = [header, ...rows]
+      .map((line) => line.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","))
+      .join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `laporan-zakat-${selectedYear}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
   const handleDownloadReport = () => {
-    alert(`Laporan zakat tahun ${selectedYear} akan diunduh`);
+    window.print();
   };
 
   const handleDownloadPDF = () => {
-    alert(`Laporan PDF tahun ${selectedYear} akan diunduh`);
+    window.print();
   };
 
   const handleDownloadExcel = () => {
-    alert(`Laporan Excel tahun ${selectedYear} akan diunduh`);
+    exportCsv();
+    setInfoMsg(`Laporan CSV/Excel tahun ${selectedYear} berhasil diunduh.`);
   };
 
   const handleSendEmail = () => {
-    alert("Laporan akan dikirim melalui email");
+    const subject = encodeURIComponent(`Laporan Zakat Tahun ${selectedYear} - UPZ UNSIL`);
+    const body = encodeURIComponent(
+      `Ringkasan Laporan Zakat Tahun ${selectedYear}\nTotal Terverifikasi: ${formatRupiah(summary.totalZakat)}\nJumlah Transaksi: ${summary.totalTransaksi}`
+    );
+    window.location.href = `mailto:?subject=${subject}&body=${body}`;
   };
 
   const maxNominal = Math.max(
-    ...monthlyData.map((data) => data.nominal)
+    ...monthlyData.map((data) => Number(data.nominal || 0)),
+    0
   );
 
   return (
     <div className="p-4 sm:p-6 space-y-5">
+
+      {errorMsg && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {errorMsg}
+        </div>
+      )}
+
+      {infoMsg && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+          {infoMsg}
+        </div>
+      )}
 
       {/* =========================
           FILTER PERIODE
@@ -186,11 +278,11 @@ export default function LaporanZakat() {
           </p>
 
           <p className="text-lg sm:text-xl font-bold text-gray-900 mt-1">
-            {formatRupiah(summary.zakatPenghasilan)}
+            {loading ? "..." : formatRupiah(summary.zakatPenghasilan)}
           </p>
 
           <p className="text-xs text-emerald-600 mt-1">
-            100%
+            {summary.pctPenghasilan}%
           </p>
         </div>
 
@@ -202,11 +294,11 @@ export default function LaporanZakat() {
           </p>
 
           <p className="text-lg sm:text-xl font-bold text-gray-900 mt-1">
-            {formatRupiah(summary.zakatMaal)}
+            {loading ? "..." : formatRupiah(summary.zakatMaal)}
           </p>
 
           <p className="text-xs text-gray-500 mt-1">
-            0%
+            {summary.pctMaal}%
           </p>
         </div>
 
@@ -218,11 +310,11 @@ export default function LaporanZakat() {
           </p>
 
           <p className="text-lg sm:text-xl font-bold text-gray-900 mt-1">
-            {formatRupiah(summary.zakatFitrah)}
+            {loading ? "..." : formatRupiah(summary.zakatFitrah)}
           </p>
 
           <p className="text-xs text-gray-500 mt-1">
-            0%
+            {summary.pctFitrah}%
           </p>
         </div>
 
@@ -327,7 +419,7 @@ export default function LaporanZakat() {
                 </div>
 
                 <span className="text-xs sm:text-sm font-semibold text-gray-900">
-                  100%
+                  {summary.pctPenghasilan}%
                 </span>
 
               </div>
@@ -344,7 +436,7 @@ export default function LaporanZakat() {
                 </div>
 
                 <span className="text-xs sm:text-sm font-semibold text-gray-900">
-                  0%
+                  {summary.pctMaal}%
                 </span>
 
               </div>
@@ -361,7 +453,7 @@ export default function LaporanZakat() {
                 </div>
 
                 <span className="text-xs sm:text-sm font-semibold text-gray-900">
-                  0%
+                  {summary.pctFitrah}%
                 </span>
 
               </div>
@@ -415,7 +507,7 @@ export default function LaporanZakat() {
                 />
 
                 <span>
-                  Download Excel
+                  Download Excel (CSV)
                 </span>
               </button>
 

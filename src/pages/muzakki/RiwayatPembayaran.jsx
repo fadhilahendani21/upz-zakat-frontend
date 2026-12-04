@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Download,
   Eye,
@@ -6,80 +6,68 @@ import {
   Clock,
   Filter,
   Search,
+  X,
 } from "lucide-react";
+import { getMuzakkiTransaksi } from "../../services/muzakkiPortalService";
 
 export default function RiwayatPembayaran() {
   const [searchTerm, setSearchTerm] = useState("");
   const [filterStatus, setFilterStatus] = useState("semua");
+  const [riwayat, setRiwayat] = useState([]);
+  const [summary, setSummary] = useState({
+    total_zakat: 0,
+    total_transaksi: 0,
+  });
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [selectedItem, setSelectedItem] = useState(null);
 
-  const riwayat = [
-    {
-      id: 1,
-      tanggal: "10 Sep 2025",
-      jenis: "Zakat Penghasilan",
-      periode: "September 2025",
-      nominal: 500000,
-      metode: "Potong Gaji",
-      status: "Lunas",
-    },
-    {
-      id: 2,
-      tanggal: "10 Agu 2025",
-      jenis: "Zakat Penghasilan",
-      periode: "Agustus 2025",
-      nominal: 500000,
-      metode: "Potong Gaji",
-      status: "Lunas",
-    },
-    {
-      id: 3,
-      tanggal: "10 Jul 2025",
-      jenis: "Zakat Penghasilan",
-      periode: "Juli 2025",
-      nominal: 500000,
-      metode: "Potong Gaji",
-      status: "Lunas",
-    },
-    {
-      id: 4,
-      tanggal: "10 Jun 2025",
-      jenis: "Zakat Penghasilan",
-      periode: "Juni 2025",
-      nominal: 500000,
-      metode: "Potong Gaji",
-      status: "Lunas",
-    },
-    {
-      id: 5,
-      tanggal: "10 Mei 2025",
-      jenis: "Zakat Penghasilan",
-      periode: "Mei 2025",
-      nominal: 500000,
-      metode: "Potong Gaji",
-      status: "Lunas",
-    },
-    {
-      id: 6,
-      tanggal: "10 Apr 2025",
-      jenis: "Zakat Penghasilan",
-      periode: "April 2025",
-      nominal: 500000,
-      metode: "Potong Gaji",
-      status: "Proses",
-    },
-  ];
+  const currentYear = String(new Date().getFullYear());
+  const userStored = (() => {
+    try {
+      return JSON.parse(localStorage.getItem("muzakki_user") || "{}");
+    } catch {
+      return {};
+    }
+  })();
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      setLoading(true);
+      setErrorMsg("");
+      try {
+        const res = await getMuzakkiTransaksi({});
+        if (!active) return;
+        setRiwayat(Array.isArray(res?.data) ? res.data : []);
+        setSummary(res?.summary || { total_zakat: 0, total_transaksi: 0 });
+      } catch (err) {
+        if (!active) return;
+        setErrorMsg(err.message || "Gagal memuat riwayat pembayaran.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    load();
+    return () => { active = false; };
+  }, []);
 
   const filteredRiwayat = riwayat.filter((item) => {
     const keyword = searchTerm.toLowerCase();
+    const jenisText = (item.jenis_zakat || item.jenis || "").toLowerCase();
+    const periodeText = (item.periode || "").toLowerCase();
+    const metodeText = (item.metode || "").toLowerCase();
+    const kodeText = (item.kode || "").toLowerCase();
 
     const matchSearch =
-      item.jenis.toLowerCase().includes(keyword) ||
-      item.periode.toLowerCase().includes(keyword) ||
-      item.metode.toLowerCase().includes(keyword);
+      jenisText.includes(keyword) ||
+      periodeText.includes(keyword) ||
+      metodeText.includes(keyword) ||
+      kodeText.includes(keyword);
 
     const matchStatus =
       filterStatus === "semua" ||
-      item.status.toLowerCase() === filterStatus.toLowerCase();
+      (item.status || "").toLowerCase() === filterStatus.toLowerCase();
 
     return matchSearch && matchStatus;
   });
@@ -93,18 +81,46 @@ export default function RiwayatPembayaran() {
   };
 
   const handleView = (item) => {
-    alert(
-      `Detail Pembayaran\n\nJenis: ${item.jenis}\nPeriode: ${item.periode}\nNominal: ${formatRupiah(
-        item.nominal
-      )}\nStatus: ${item.status}`
-    );
+    setSelectedItem(item);
   };
 
   const handleDownload = (item) => {
-    alert(
-      `Bukti pembayaran ${item.jenis} periode ${item.periode} akan segera tersedia.`
-    );
+    const jenisLabel = item.jenis_zakat || item.jenis || "Zakat";
+    const text = [
+      "BUKTI PEMBAYARAN ZAKAT - UPZ UNIVERSITAS SILIWANGI",
+      "==================================================",
+      `Kode Transaksi : ${item.kode || item.id}`,
+      `Tanggal        : ${item.tanggal || "-"}`,
+      `Nama Muzakki   : ${userStored?.name || "-"}`,
+      `Jenis Zakat    : ${jenisLabel}`,
+      `Periode        : ${item.periode || "-"}`,
+      `Metode         : ${item.metode || "-"}`,
+      `Nominal        : ${formatRupiah(item.nominal)}`,
+      `Status         : ${item.status || "-"}`,
+      "==================================================",
+    ].join("\n");
+
+    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `bukti-zakat-${item.kode || item.id}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   };
+
+  const now = new Date();
+  const bulanIniVerified = riwayat
+    .filter((r) => {
+      if ((r.status || "").toLowerCase() !== "lunas") return false;
+      const d = r.created_at ? new Date(r.created_at) : null;
+      return d && d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+    })
+    .reduce((s, r) => s + Number(r.nominal || 0), 0);
+
+  const primaryMetode = riwayat[0]?.metode || "Potong Gaji / Transfer";
 
   return (
     <div className="p-4 sm:p-6 space-y-5">
@@ -144,11 +160,17 @@ export default function RiwayatPembayaran() {
               <option value="semua">Semua Status</option>
               <option value="lunas">Lunas</option>
               <option value="proses">Proses</option>
-              <option value="tertunda">Tertunda</option>
+              <option value="ditolak">Ditolak</option>
             </select>
           </div>
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {errorMsg}
+        </div>
+      )}
 
       {/* =====================================================
           SUMMARY CARDS
@@ -157,15 +179,15 @@ export default function RiwayatPembayaran() {
         {/* Total Zakat */}
         <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 text-white rounded-xl p-4">
           <p className="text-emerald-100 text-xs sm:text-sm">
-            Total Zakat 2025
+            Total Zakat Terverifikasi ({currentYear})
           </p>
 
           <p className="text-xl sm:text-2xl font-bold mt-1">
-            {formatRupiah(6000000)}
+            {formatRupiah(summary.total_zakat || 0)}
           </p>
 
           <p className="text-emerald-100 text-[11px] sm:text-xs mt-1">
-            12 transaksi berhasil
+            {summary.total_transaksi || 0} transaksi berhasil
           </p>
         </div>
 
@@ -176,17 +198,17 @@ export default function RiwayatPembayaran() {
           </p>
 
           <p className="text-xl sm:text-2xl font-bold text-gray-900 mt-1">
-            {formatRupiah(500000)}
+            {formatRupiah(bulanIniVerified)}
           </p>
 
           <div className="flex items-center gap-1 mt-1">
             <CheckCircle
               size={13}
-              className="text-emerald-600"
+              className={bulanIniVerified > 0 ? "text-emerald-600" : "text-gray-400"}
             />
 
-            <p className="text-emerald-600 text-[11px] sm:text-xs font-medium">
-              Sudah dibayar
+            <p className={`text-[11px] sm:text-xs font-medium ${bulanIniVerified > 0 ? "text-emerald-600" : "text-gray-500"}`}>
+              {bulanIniVerified > 0 ? "Sudah dibayar bulan ini" : "Belum ada pembayaran lunas bulan ini"}
             </p>
           </div>
         </div>
@@ -194,15 +216,15 @@ export default function RiwayatPembayaran() {
         {/* Metode */}
         <div className="bg-white border border-gray-200 rounded-xl p-4 sm:col-span-2 lg:col-span-1">
           <p className="text-gray-500 text-xs sm:text-sm">
-            Metode Pembayaran
+            Metode Pembayaran Terakhir
           </p>
 
           <p className="text-base sm:text-lg font-semibold text-gray-900 mt-1">
-            Potong Gaji
+            {primaryMetode}
           </p>
 
           <p className="text-gray-500 text-[11px] sm:text-xs mt-1">
-            Otomatis setiap bulan
+            Tercatat di sistem UPZ
           </p>
         </div>
       </div>
@@ -266,7 +288,13 @@ export default function RiwayatPembayaran() {
             </thead>
 
             <tbody className="divide-y divide-gray-100">
-              {filteredRiwayat.map((item, idx) => (
+              {loading ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-10 text-center text-sm text-gray-500">
+                    Memuat riwayat pembayaran...
+                  </td>
+                </tr>
+              ) : filteredRiwayat.map((item, idx) => (
                 <tr
                   key={item.id}
                   className="hover:bg-gray-50 transition"
@@ -284,8 +312,13 @@ export default function RiwayatPembayaran() {
                   {/* Jenis */}
                   <td className="px-4 py-3">
                     <p className="text-sm font-medium text-gray-900 whitespace-nowrap">
-                      {item.jenis}
+                      {item.jenis_zakat || item.jenis}
                     </p>
+                    {item.kode && (
+                      <p className="text-[11px] font-mono text-gray-400">
+                        {item.kode}
+                      </p>
+                    )}
                   </td>
 
                   {/* Periode */}
@@ -355,7 +388,7 @@ export default function RiwayatPembayaran() {
         </div>
 
         {/* Empty State */}
-        {filteredRiwayat.length === 0 && (
+        {!loading && filteredRiwayat.length === 0 && (
           <div className="py-10 px-4 text-center">
             <div className="w-10 h-10 mx-auto rounded-full bg-gray-100 flex items-center justify-center mb-3">
               <Search
@@ -374,6 +407,70 @@ export default function RiwayatPembayaran() {
           </div>
         )}
       </div>
+
+      {/* Modal Detail Transaksi */}
+      {selectedItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl space-y-4">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+              <h3 className="text-base font-bold text-gray-900">Detail Pembayaran Zakat</h3>
+              <button
+                type="button"
+                onClick={() => setSelectedItem(null)}
+                className="text-gray-400 hover:text-gray-600"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="space-y-2.5 text-sm">
+              <div className="flex justify-between">
+                <span className="text-gray-500">Kode</span>
+                <span className="font-mono font-semibold text-gray-900">{selectedItem.kode || selectedItem.id}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-500">Tanggal</span>
+                <span className="text-gray-900">{selectedItem.tanggal}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-500">Jenis Zakat</span>
+                <span className="font-medium text-gray-900">{selectedItem.jenis_zakat || selectedItem.jenis}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-500">Periode</span>
+                <span className="text-gray-900">{selectedItem.periode}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-500">Metode</span>
+                <span className="text-gray-900">{selectedItem.metode}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-500">Status</span>
+                <span className="font-semibold text-gray-900">{selectedItem.status}</span>
+              </div>
+              <div className="flex justify-between pt-2 border-t border-gray-100">
+                <span className="text-gray-500">Nominal</span>
+                <span className="text-base font-bold text-emerald-600">{formatRupiah(selectedItem.nominal)}</span>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => handleDownload(selectedItem)}
+                className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs sm:text-sm font-medium hover:bg-emerald-700"
+              >
+                Unduh Bukti
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedItem(null)}
+                className="px-4 py-2 rounded-lg border border-gray-200 text-gray-700 text-xs sm:text-sm font-medium hover:bg-gray-50"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

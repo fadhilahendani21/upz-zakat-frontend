@@ -15,7 +15,7 @@ const navigasi = [
 ];
 
 const layanan = [
-  { label: "Kalkulator Zakat", to: "/kalkulator" },
+  { label: "Kalkulator Zakat", to: "/hitung-zakat" },
   { label: "Tunaikan Zakat", to: "/donasi" },
   { label: "Program Penyaluran", to: "/program" },
   { label: "Transparansi Dana", to: "/laporan" },

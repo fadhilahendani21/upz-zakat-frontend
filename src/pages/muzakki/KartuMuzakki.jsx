@@ -20,11 +20,22 @@ export default function KartuMuzakki() {
     new Date().getFullYear();
 
   const handleDownload = () => {
-    alert("Fitur download kartu Muzakki akan segera tersedia");
+    window.print();
   };
 
-  const handleShare = () => {
-    alert("Fitur share kartu Muzakki akan segera tersedia");
+  const handleShare = async () => {
+    const shareText = `Kartu Muzakki UPZ UNSIL - ${nama} (${pekerjaan}, Tahun ${tahun})`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "Kartu Muzakki UPZ UNSIL", text: shareText });
+        return;
+      } catch {
+        // user cancelled
+      }
+    }
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(shareText).catch(() => {});
+    }
   };
 
   return (

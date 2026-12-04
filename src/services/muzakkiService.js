@@ -42,6 +42,35 @@ export async function getPublicMuzakki({ search = "", kategori = "" } = {}) {
 }
 
 /**
+ * POST /api/public/muzakki/lookup
+ * Cari data ringkas muzakki berdasarkan NIP/NIK atau No. HP (tanpa membocorkan PII daftar penuh)
+ */
+export async function lookupPublicMuzakki({ mode = "nip", identifier = "" } = {}) {
+  if (!API_URL) return { found: false, data: null };
+
+  const res = await fetch(`${API_URL}/public/muzakki/lookup`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+    },
+    body: JSON.stringify({ mode, identifier }),
+  });
+
+  if (res.status === 404) {
+    return { found: false, data: null };
+  }
+
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const firstErr = json?.errors ? Object.values(json.errors).flat()[0] : null;
+    throw new Error(firstErr || json?.message || "Gagal mencari data muzakki.");
+  }
+
+  return { found: Boolean(json?.data), data: json?.data ?? null };
+}
+
+/**
  * POST /api/public/muzakki/register
  * Pendaftaran Muzakki dari form publik (Dosen/Staf atau Umum)
  */
@@ -59,7 +88,11 @@ export async function registerPublicMuzakki(payload) {
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.message || "Gagal melakukan pendaftaran muzakki.");
+    const firstValidationErr = err?.errors ? Object.values(err.errors).flat()[0] : null;
+    const error = new Error(firstValidationErr || err.message || "Gagal melakukan pendaftaran muzakki.");
+    error.status = res.status;
+    error.errors = err.errors || {};
+    throw error;
   }
   return res.json();
 }

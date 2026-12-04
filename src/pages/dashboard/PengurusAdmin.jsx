@@ -189,11 +189,15 @@ export default function PengurusAdmin() {
     }
   };
 
-  const handleResetData = () => {
-    if (confirm("Kembalikan data pengurus ke susunan awal? Perubahan lokal akan di-reset.")) {
-      resetPengurusToDefault();
-      fetchPengurus();
-      showToast("Data susunan pengurus dikembalikan ke pengaturan awal.");
+  const handleResetData = async () => {
+    if (confirm("Kembalikan data pengurus ke susunan awal? Perubahan akan di-reset.")) {
+      try {
+        await resetPengurusToDefault();
+        await fetchPengurus();
+        showToast("Data susunan pengurus dikembalikan ke pengaturan awal.");
+      } catch (err) {
+        alert(err.message || "Gagal mereset data pengurus.");
+      }
     }
   };
 

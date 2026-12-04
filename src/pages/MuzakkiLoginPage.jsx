@@ -4,6 +4,11 @@ import { ShieldCheck, Loader2, ArrowLeft } from "lucide-react";
 import Button from "../components/common/Button";
 import Card from "../components/common/Card";
 import FloatingLeaves from "../components/common/FloatingLeaves";
+import {
+  loginMuzakki,
+  setFirstLoginPassword,
+  mapMuzakkiUserForStorage,
+} from "../services/muzakkiPortalService";
 
 export default function MuzakkiLoginPage() {
   const navigate = useNavigate();
@@ -29,33 +34,12 @@ export default function MuzakkiLoginPage() {
     setLoading(true);
     setError("");
     try {
-      const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
-      const response = await fetch(`${apiUrl}/muzakki/login`, {
-        method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        body: JSON.stringify({ email, password }),
-      });
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.message || "Email atau password salah.");
-      }
+      const result = await loginMuzakki(email, password);
+      const userData = mapMuzakkiUserForStorage(result.user, result.muzakki);
 
       // Check if this is first login
-      if (result.user.is_first_login) {
-        localStorage.setItem("muzakki_temp_user", JSON.stringify({
-          name: result.user.name,
-          nip: result.user.nip,
-          faculty: result.muzakki?.unit_kerja?.split('·')[0]?.trim() || "N/A",
-          study_program: result.muzakki?.unit_kerja?.split('·')[1]?.trim() || "N/A",
-          email: result.user.email,
-          phone: result.user.no_hp,
-          role: result.user.role
-        }));
+      if (result.user?.is_first_login) {
+        localStorage.setItem("muzakki_temp_user", JSON.stringify(userData));
         localStorage.setItem("muzakki_token", result.token);
         setShowFirstLoginModal(true);
         setLoading(false);
@@ -64,15 +48,7 @@ export default function MuzakkiLoginPage() {
 
       // Normal login flow (not first login)
       localStorage.setItem("muzakki_token", result.token);
-      localStorage.setItem("muzakki_user", JSON.stringify({
-        name: result.user.name,
-        nip: result.user.nip,
-        faculty: result.muzakki?.unit_kerja?.split('·')[0]?.trim() || "N/A",
-        study_program: result.muzakki?.unit_kerja?.split('·')[1]?.trim() || "N/A",
-        email: result.user.email,
-        phone: result.user.no_hp,
-        role: result.user.role
-      }));
+      localStorage.setItem("muzakki_user", JSON.stringify(userData));
       navigate("/muzakki/dashboard");
     } catch (err) {
       setError(err.message);
@@ -91,28 +67,12 @@ export default function MuzakkiLoginPage() {
       setPasswordError("Password dan konfirmasi tidak cocok.");
       return;
     }
-    
+
     try {
-      const token = localStorage.getItem("muzakki_token");
-      const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
-      const response = await fetch(`${apiUrl}/muzakki/set-password`, {
-        method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          new_password: newPassword,
-          new_password_confirmation: confirmPassword
-        }),
+      await setFirstLoginPassword({
+        new_password: newPassword,
+        new_password_confirmation: confirmPassword,
       });
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.message || "Gagal mengubah password.");
-      }
 
       // Success: proceed to dashboard
       const tempUser = JSON.parse(localStorage.getItem("muzakki_temp_user") || "{}");

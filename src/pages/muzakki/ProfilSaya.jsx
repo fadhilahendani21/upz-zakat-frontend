@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Mail,
   Phone,
@@ -10,9 +10,17 @@ import {
   UserRound,
   ShieldCheck,
 } from "lucide-react";
+import {
+  getMuzakkiProfile,
+  getMuzakkiDashboard,
+  updateMuzakkiProfile,
+} from "../../services/muzakkiPortalService";
 
 export default function ProfilSaya() {
   const [isEditing, setIsEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState({ type: "", message: "" });
+  const [stats, setStats] = useState({ registeredSince: "-", paymentCount: 0 });
 
   const [user, setUser] = useState(() => {
     const stored = localStorage.getItem("muzakki_user");
@@ -33,19 +41,59 @@ export default function ProfilSaya() {
     study_program: user.study_program || "",
   });
 
-  const handleSave = () => {
-    const updatedUser = {
-      ...user,
-      ...formData,
-    };
+  useEffect(() => {
+    let active = true;
+    async function loadProfile() {
+      try {
+        const [profRes, dashRes] = await Promise.all([
+          getMuzakkiProfile().catch(() => null),
+          getMuzakkiDashboard().catch(() => null),
+        ]);
+        if (!active) return;
 
-    localStorage.setItem(
-      "muzakki_user",
-      JSON.stringify(updatedUser)
-    );
+        const stored = JSON.parse(localStorage.getItem("muzakki_user") || "{}");
+        setUser(stored);
+        setFormData({
+          name: stored.name || "",
+          email: stored.email || "",
+          phone: stored.phone || "",
+          nip: stored.nip || "",
+          faculty: stored.faculty || "",
+          study_program: stored.study_program || "",
+        });
 
-    setUser(updatedUser);
-    setIsEditing(false);
+        const createdAt = profRes?.muzakki?.created_at || stored.created_at;
+        const regText = createdAt
+          ? new Date(createdAt).toLocaleDateString("id-ID", { month: "short", year: "numeric" })
+          : "-";
+        const payCount = dashRes?.data?.stats?.jumlah_pembayaran ?? 0;
+        setStats({ registeredSince: regText, paymentCount: payCount });
+      } catch (err) {
+        console.error("Gagal memuat profil muzakki:", err);
+      }
+    }
+    loadProfile();
+    return () => { active = false; };
+  }, []);
+
+  const handleSave = async () => {
+    setSaving(true);
+    setFeedback({ type: "", message: "" });
+    try {
+      const res = await updateMuzakkiProfile({
+        name: formData.name,
+        email: formData.email,
+        no_hp: formData.phone,
+      });
+      const updatedUser = res.mappedUser || { ...user, ...formData };
+      setUser(updatedUser);
+      setIsEditing(false);
+      setFeedback({ type: "success", message: res.message || "Profil berhasil diperbarui." });
+    } catch (err) {
+      setFeedback({ type: "error", message: err.message || "Gagal memperbarui profil." });
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleCancel = () => {
@@ -66,6 +114,18 @@ export default function ProfilSaya() {
 
   return (
     <div className="p-4 sm:p-6 space-y-5">
+
+      {feedback.message && (
+        <div
+          className={`rounded-xl border px-4 py-3 text-sm ${
+            feedback.type === "error"
+              ? "border-red-200 bg-red-50 text-red-700"
+              : "border-emerald-200 bg-emerald-50 text-emerald-700"
+          }`}
+        >
+          {feedback.message}
+        </div>
+      )}
 
       {/* =====================================================
           PROFILE CARD
@@ -121,10 +181,11 @@ export default function ProfilSaya() {
                 <button
                   type="button"
                   onClick={handleSave}
-                  className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-600 text-white text-sm font-medium rounded-lg hover:bg-emerald-700 transition"
+                  disabled={saving}
+                  className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-600 text-white text-sm font-medium rounded-lg hover:bg-emerald-700 disabled:opacity-60 transition"
                 >
                   <Save size={16} />
-                  Simpan
+                  {saving ? "Menyimpan..." : "Simpan"}
                 </button>
 
               </div>
@@ -337,7 +398,7 @@ export default function ProfilSaya() {
             </p>
 
             <p className="text-base font-bold text-gray-900 mt-1.5">
-              Jan 2025
+              {stats.registeredSince}
             </p>
           </div>
 
@@ -348,7 +409,7 @@ export default function ProfilSaya() {
             </p>
 
             <p className="text-base font-bold text-gray-900 mt-1.5">
-              12 kali
+              {stats.paymentCount} kali
             </p>
           </div>
 

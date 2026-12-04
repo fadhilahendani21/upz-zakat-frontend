@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import {
   UserRound,
@@ -28,30 +28,9 @@ import {
   hitungZakatFitrah,
   getZakatConfig,
 } from "../services/zakatService";
-import { registerPublicMuzakki, getPublicMuzakki } from "../services/muzakkiService";
+import { registerPublicMuzakki } from "../services/muzakkiService";
 
 export default function DaftarMuzakkiUmumPage() {
-  // =========================================================
-  // STATE MUZAKKI TERDAFTAR (UNTUK VALIDASI NIK DUPLIKAT)
-  // =========================================================
-  const [registeredMuzakkiList, setRegisteredMuzakkiList] = useState([]);
-
-  useEffect(() => {
-    fetchExistingMuzakki();
-  }, []);
-
-  // Fungsi untuk fetch data muzakki terdaftar
-  const fetchExistingMuzakki = async () => {
-    try {
-      const res = await getPublicMuzakki();
-      if (res && res.data) {
-        setRegisteredMuzakkiList(res.data);
-      }
-    } catch (err) {
-      console.error("Gagal memuat data muzakki:", err);
-    }
-  };
-
   // =========================================================
   // STATE DATA DIRI
   // =========================================================
@@ -339,42 +318,6 @@ export default function DaftarMuzakkiUmumPage() {
       err.nik = "NIK harus berjumlah 16 digit angka.";
     }
 
-    // Cek apakah NIK sudah terdaftar
-    if (formData.nik) {
-      const nikExists = registeredMuzakkiList.some(
-        (m) => m.nik && m.nik.replace(/\D/g, "") === formData.nik.replace(/\D/g, "")
-      );
-      if (nikExists) {
-        err.nik = `NIK ${formData.nik} sudah terdaftar sebagai Muzakki. Silakan gunakan NIK lain.`;
-        setFormError(`NIK ${formData.nik} sudah terdaftar sebagai Muzakki. Silakan gunakan NIK lain.`);
-        setShowErrorModal(true);
-      }
-    }
-
-    // Cek apakah nomor HP sudah terdaftar
-    if (formData.no_hp && formData.no_hp.trim()) {
-      const hpExists = registeredMuzakkiList.some(
-        (m) => m.no_hp && m.no_hp.replace(/\D/g, "") === formData.no_hp.replace(/\D/g, "")
-      );
-      if (hpExists) {
-        err.no_hp = `Nomor HP ${formData.no_hp} sudah terdaftar sebagai Muzakki. Silakan gunakan nomor HP lain atau hubungi admin jika ini nomor Anda.`;
-        setFormError(`Nomor HP ${formData.no_hp} sudah terdaftar sebagai Muzakki. Silakan gunakan nomor HP lain atau hubungi admin jika ini nomor Anda.`);
-        setShowErrorModal(true);
-      }
-    }
-
-    // Cek apakah email sudah terdaftar
-    if (formData.email && formData.email.trim()) {
-      const emailExists = registeredMuzakkiList.some(
-        (m) => m.email && m.email.toLowerCase().trim() === formData.email.toLowerCase().trim()
-      );
-      if (emailExists) {
-        err.email = `Email ${formData.email} sudah terdaftar sebagai Muzakki. Silakan gunakan email lain atau hubungi admin jika ini email Anda.`;
-        setFormError(`Email ${formData.email} sudah terdaftar sebagai Muzakki. Silakan gunakan email lain atau hubungi admin jika ini email Anda.`);
-        setShowErrorModal(true);
-      }
-    }
-
     if (!formData.no_hp.trim()) err.no_hp = "Nomor HP / WhatsApp wajib diisi.";
     if (!formData.alamat_lengkap.trim()) err.alamat_lengkap = "Alamat lengkap wajib diisi.";
 
@@ -469,11 +412,11 @@ export default function DaftarMuzakkiUmumPage() {
 
       // Reset form setelah sukses
       resetForm();
-
-      // Refresh data muzakki list untuk validasi duplikasi
-      await fetchExistingMuzakki();
     } catch (err) {
       setFormError(err.message || "Gagal mengirim pendaftaran. Silakan coba lagi.");
+      if (err?.status === 422 || (err?.message && err.message.toLowerCase().includes("sudah terdaftar"))) {
+        setShowErrorModal(true);
+      }
     } finally {
       setSubmitting(false);
     }

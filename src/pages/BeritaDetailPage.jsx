@@ -13,6 +13,7 @@ import {
   getPublicBeritaDetail,
   formatImageUrl,
 } from "../services/beritaService";
+import { sanitizeHtml } from "../utils/sanitizeHtml";
 
 import berita1 from "../assets/images/berita 1.jpeg";
 import berita2 from "../assets/images/berita 2.jpeg";
@@ -391,7 +392,7 @@ export default function BeritaDetailPage() {
               <div
                 className="prose prose-brand max-w-none text-justify leading-7 text-gray-800 sm:leading-8"
                 dangerouslySetInnerHTML={{
-                  __html: news.content,
+                  __html: sanitizeHtml(news.content),
                 }}
               />
 

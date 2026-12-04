@@ -25,7 +25,7 @@ import Button from "../components/common/Button";
 import { metodePembayaran } from "../data/dummyDonasi";
 import { formatRupiah } from "../utils/formatRupiah";
 import { submitDonasi } from "../services/donasiService";
-import { getPublicMuzakki } from "../services/muzakkiService";
+import { lookupPublicMuzakki } from "../services/muzakkiService";
 import { useSettings } from "../services/settingService";
 import { ajukanPerubahanKesepakatan } from "../services/agreementService";
 import {
@@ -62,7 +62,6 @@ export default function ZakatPage() {
   // ======================================================
   const [nipNikCari, setNipNikCari] = useState("");
   const [noHpCari, setNoHpCari] = useState("");
-  const [muzakkiList, setMuzakkiList] = useState([]);
   const [selectedMuzakki, setSelectedMuzakki] = useState(null);
   const [isMuzakkiLoading, setIsMuzakkiLoading] = useState(false);
   const [cariMuzakkiError, setCariMuzakkiError] = useState("");
@@ -74,72 +73,45 @@ export default function ZakatPage() {
   const [agreementAlasan, setAgreementAlasan] = useState("");
   const [agreementItems, setAgreementItems] = useState([]);
 
-  // Load muzakki list from backend
-  useEffect(() => {
-    async function loadMuzakki() {
-      setIsMuzakkiLoading(true);
-      try {
-        const res = await getPublicMuzakki();
-        if (res && res.data) {
-          setMuzakkiList(res.data);
-        }
-      } catch (err) {
-        console.error("Gagal memuat muzakki:", err);
-      } finally {
-        setIsMuzakkiLoading(false);
-      }
-    }
-    loadMuzakki();
-  }, []);
-
   // State untuk mode pencarian
   const [searchMode, setSearchMode] = useState("nip"); // "nip" atau "hp"
 
-  // Fungsi untuk mencari muzakki berdasarkan NIP/NIK atau No HP
-  const handleCariMuzakki = () => {
+  // Fungsi untuk mencari muzakki berdasarkan NIP/NIK atau No HP melalui server
+  const handleCariMuzakki = async () => {
     setCariMuzakkiError("");
-    
-    if (searchMode === "nip") {
-      const cleanNipNik = nipNikCari.replace(/\D/g, "").trim();
-      
-      if (!cleanNipNik) {
-        setCariMuzakkiError("Harap isi NIP/NIK untuk mencari data muzakki.");
-        return;
-      }
 
-      // Cari muzakki berdasarkan NIP/NIK
-      const found = muzakkiList.find((m) => {
-        return (m.nip && m.nip.replace(/\D/g, "") === cleanNipNik) || 
-               (m.nik && m.nik.replace(/\D/g, "") === cleanNipNik);
-      });
+    const identifier = searchMode === "nip"
+      ? nipNikCari.replace(/\D/g, "").trim()
+      : noHpCari.replace(/\D/g, "").trim();
 
-      if (found) {
-        handleSelectMuzakki(found);
+    if (!identifier) {
+      setCariMuzakkiError(
+        searchMode === "nip"
+          ? "Harap isi NIP/NIK untuk mencari data muzakki."
+          : "Harap isi Nomor HP untuk mencari data muzakki."
+      );
+      return;
+    }
+
+    setIsMuzakkiLoading(true);
+    try {
+      const res = await lookupPublicMuzakki({ mode: searchMode, identifier });
+      if (res?.found && res.data) {
+        handleSelectMuzakki(res.data);
         setCariMuzakkiError("");
       } else {
-        setCariMuzakkiError(`Data muzakki dengan NIP/NIK "${nipNikCari}" tidak ditemukan.`);
+        setCariMuzakkiError(
+          searchMode === "nip"
+            ? `Data muzakki dengan NIP/NIK "${nipNikCari}" tidak ditemukan.`
+            : `Data muzakki dengan Nomor HP "${noHpCari}" tidak ditemukan.`
+        );
         setSelectedMuzakki(null);
       }
-    } else {
-      const cleanNoHp = noHpCari.replace(/\D/g, "").trim();
-      
-      if (!cleanNoHp) {
-        setCariMuzakkiError("Harap isi Nomor HP untuk mencari data muzakki.");
-        return;
-      }
-
-      // Cari muzakki berdasarkan No HP
-      const found = muzakkiList.find((m) => {
-        return m.no_hp && m.no_hp.replace(/\D/g, "") === cleanNoHp;
-      });
-
-      if (found) {
-        handleSelectMuzakki(found);
-        setCariMuzakkiError("");
-      } else {
-        setCariMuzakkiError(`Data muzakki dengan Nomor HP "${noHpCari}" tidak ditemukan.`);
-        setSelectedMuzakki(null);
-      }
+    } catch (err) {
+      setCariMuzakkiError(err.message || "Gagal mencari data muzakki.");
+      setSelectedMuzakki(null);
+    } finally {
+      setIsMuzakkiLoading(false);
     }
   };
 
@@ -165,7 +137,7 @@ export default function ZakatPage() {
     setData({
       nama: muzakki.nama || "",
       email: muzakki.email || "",
-      telepon: muzakki.no_hp || "",
+      telepon: muzakki.no_hp || (searchMode === "hp" ? noHpCari.trim() : ""),
     });
 
     // Auto-isi metode pembayaran jika ada preferensi
@@ -183,16 +155,29 @@ export default function ZakatPage() {
       }
     }
 
-    // Bangun daftar item tagihan dari kesepakatan_zakat
+    // Bangun daftar item tagihan dari kesepakatan_zakat (mendukung format Umum & Dosen/Staf)
     if (Array.isArray(muzakki.kesepakatan_zakat) && muzakki.kesepakatan_zakat.length > 0) {
-      const items = muzakki.kesepakatan_zakat.map((item, idx) => ({
-        id: item.key || `item-${idx}`,
-        jenis: item.jenis || "Zakat",
-        nominal: Number(item.nominal || 0),
-        frekuensi: item.frekuensi || "bulanan",
-        detail: item.detail || (item.jumlah_jiwa ? `${item.jumlah_jiwa} Jiwa` : `Frekuensi: ${item.frekuensi}`),
-        checked: true,
-      }));
+      const items = muzakki.kesepakatan_zakat.map((item, idx) => {
+        const nominalZakat = Number(item.zakat ?? item.nominal ?? 0);
+        const jenisItem = item.jenis || item.komponen || muzakki.jenis_zakat || "Zakat";
+        const frekuensiItem = item.frekuensi || muzakki.frekuensi || "bulanan";
+        const detailItem =
+          item.detail ||
+          (item.zakat !== undefined && item.nominal
+            ? `2,5% dari Rp ${new Intl.NumberFormat("id-ID").format(Number(item.nominal))}`
+            : item.jumlah_jiwa
+              ? `${item.jumlah_jiwa} Jiwa`
+              : `Frekuensi: ${frekuensiItem}`);
+
+        return {
+          id: item.key || `item-${idx}`,
+          jenis: jenisItem,
+          nominal: nominalZakat,
+          frekuensi: frekuensiItem,
+          detail: detailItem,
+          checked: true,
+        };
+      });
       setTagihanItems(items);
     } else if (muzakki.nominal && Number(muzakki.nominal) > 0) {
       setTagihanItems([
@@ -253,8 +238,10 @@ export default function ZakatPage() {
     setAgreementStatus("loading");
     setAgreementError("");
     try {
+      const verificationIdentifier = (searchMode === "nip" ? nipNikCari : noHpCari).trim();
       await ajukanPerubahanKesepakatan({
         muzakki_id: selectedMuzakki.id,
+        verification_identifier: verificationIdentifier,
         alasan: agreementAlasan || null,
         perubahan_diajukan: agreementItems.map((i) => ({
           key: i.key,
@@ -565,8 +552,9 @@ export default function ZakatPage() {
     setModeTunaikan(targetMode);
 
     // Reset seluruh state agar bersih dan bebas bug
-    setSearchMuzakkiQuery("");
-    setIsDropdownMuzakkiOpen(false);
+    setNipNikCari("");
+    setNoHpCari("");
+    setCariMuzakkiError("");
     setSelectedMuzakki(null);
     setTagihanItems([]);
     setData({
@@ -694,13 +682,13 @@ export default function ZakatPage() {
             <CheckCircle2 size={44} className="stroke-[2.5]" />
           </div>
           <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#08734f] bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200">
-            <Sparkles size={13} /> Transaksi Dibuat
+            <Sparkles size={13} /> Menunggu Verifikasi Pembayaran
           </span>
           <h1 className="mt-3 text-2xl font-bold text-gray-900 md:text-3xl">
             Instruksi Pembayaran Zakat
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-gray-500">
-            Transaksi penunaian zakat Anda berhasil dibuat. Silakan selesaikan pembayaran.
+            Transaksi penunaian zakat Anda berhasil dibuat. Selesaikan pembayaran sesuai instruksi; saldo resmi akan tercatat setelah diverifikasi petugas UPZ.
           </p>
 
           <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-left shadow-sm">
@@ -934,10 +922,11 @@ export default function ZakatPage() {
               <button
                 type="button"
                 onClick={handleCariMuzakki}
-                className="flex-1 h-10 rounded-xl bg-[#08734f] text-white text-xs sm:text-sm font-semibold hover:bg-[#065a3d] transition flex items-center justify-center gap-2"
+                disabled={isMuzakkiLoading}
+                className="flex-1 h-10 rounded-xl bg-[#08734f] text-white text-xs sm:text-sm font-semibold hover:bg-[#065a3d] transition flex items-center justify-center gap-2 disabled:opacity-60"
               >
                 <Search size={16} />
-                Cari Data
+                {isMuzakkiLoading ? "Mencari..." : "Cari Data"}
               </button>
               <button
                 type="button"

@@ -27,7 +27,7 @@ import {
 import { formatRupiah } from "../utils/formatRupiah";
 import { submitDonasi } from "../services/donasiService";
 import { getPublicPrograms } from "../services/programService";
-import { getPublicMuzakki } from "../services/muzakkiService";
+import { lookupPublicMuzakki } from "../services/muzakkiService";
 import { useSettings } from "../services/settingService";
 
 const METODE_ICON = {
@@ -112,8 +112,8 @@ export default function DonasiPage() {
   // ======================================================
   // FITUR CARI DATA MUZAKKI (UNTUK DONASI)
   // ======================================================
-  const [muzakkiList, setMuzakkiList] = useState([]);
   const [selectedMuzakki, setSelectedMuzakki] = useState(null);
+  const [isMuzakkiLoading, setIsMuzakkiLoading] = useState(false);
   const [modeDataDiri, setModeDataDiri] = useState("cari"); // "manual" atau "cari"
   const [nipNikCari, setNipNikCari] = useState("");
   const [noHpCari, setNoHpCari] = useState("");
@@ -135,21 +135,6 @@ export default function DonasiPage() {
       }
     }
     loadPrograms();
-  }, []);
-
-  // Load muzakki list untuk fitur Cari Data
-  useEffect(() => {
-    async function loadMuzakki() {
-      try {
-        const res = await getPublicMuzakki();
-        if (res && res.data) {
-          setMuzakkiList(res.data);
-        }
-      } catch (err) {
-        console.error("Gagal memuat muzakki:", err);
-      }
-    }
-    loadMuzakki();
   }, []);
 
   // Update programId if route/state changes
@@ -226,60 +211,47 @@ export default function DonasiPage() {
   // State untuk mode pencarian
   const [searchMode, setSearchMode] = useState("nip"); // "nip" atau "hp"
   
-  const handleCariMuzakki = () => {
+  const handleCariMuzakki = async () => {
     setCariMuzakkiError("");
-    
-    if (searchMode === "nip") {
-      const cleanNipNik = nipNikCari.replace(/\D/g, "").trim();
-      
-      if (!cleanNipNik) {
-        setCariMuzakkiError("Harap isi NIP/NIK untuk mencari data muzakki.");
-        return;
-      }
 
-      // Cari muzakki berdasarkan NIP/NIK
-      const found = muzakkiList.find((m) => {
-        return (m.nip && m.nip.replace(/\D/g, "") === cleanNipNik) || 
-               (m.nik && m.nik.replace(/\D/g, "") === cleanNipNik);
-      });
+    const identifier = searchMode === "nip"
+      ? nipNikCari.replace(/\D/g, "").trim()
+      : noHpCari.replace(/\D/g, "").trim();
 
-      if (found) {
+    if (!identifier) {
+      setCariMuzakkiError(
+        searchMode === "nip"
+          ? "Harap isi NIP/NIK untuk mencari data muzakki."
+          : "Harap isi Nomor HP untuk mencari data muzakki."
+      );
+      return;
+    }
+
+    setIsMuzakkiLoading(true);
+    try {
+      const res = await lookupPublicMuzakki({ mode: searchMode, identifier });
+      if (res?.found && res.data) {
+        const found = res.data;
         setSelectedMuzakki(found);
         setData({
           nama: found.nama || "",
           email: found.email || "",
-          telepon: found.no_hp || "",
+          telepon: found.no_hp || (searchMode === "hp" ? noHpCari.trim() : ""),
         });
         setCariMuzakkiError("");
       } else {
-        setCariMuzakkiError(`Data muzakki dengan NIP/NIK "${nipNikCari}" tidak ditemukan.`);
+        setCariMuzakkiError(
+          searchMode === "nip"
+            ? `Data muzakki dengan NIP/NIK "${nipNikCari}" tidak ditemukan.`
+            : `Data muzakki dengan Nomor HP "${noHpCari}" tidak ditemukan.`
+        );
         setSelectedMuzakki(null);
       }
-    } else {
-      const cleanNoHp = noHpCari.replace(/\D/g, "").trim();
-      
-      if (!cleanNoHp) {
-        setCariMuzakkiError("Harap isi Nomor HP untuk mencari data muzakki.");
-        return;
-      }
-
-      // Cari muzakki berdasarkan No HP
-      const found = muzakkiList.find((m) => {
-        return m.no_hp && m.no_hp.replace(/\D/g, "") === cleanNoHp;
-      });
-
-      if (found) {
-        setSelectedMuzakki(found);
-        setData({
-          nama: found.nama || "",
-          email: found.email || "",
-          telepon: found.no_hp || "",
-        });
-        setCariMuzakkiError("");
-      } else {
-        setCariMuzakkiError(`Data muzakki dengan Nomor HP "${noHpCari}" tidak ditemukan.`);
-        setSelectedMuzakki(null);
-      }
+    } catch (err) {
+      setCariMuzakkiError(err.message || "Gagal mencari data muzakki.");
+      setSelectedMuzakki(null);
+    } finally {
+      setIsMuzakkiLoading(false);
     }
   };
 
@@ -418,8 +390,8 @@ export default function DonasiPage() {
 
           <p className="mb-6 text-sm leading-relaxed text-gray-500">
             Selesaikan pembayaran dengan mengikuti instruksi
-            yang tersedia. Konfirmasi akan dilakukan setelah
-            pembayaran berhasil diverifikasi.
+            yang tersedia. Donasi Anda saat ini berstatus menunggu
+            verifikasi dan akan masuk ke saldo resmi setelah diverifikasi admin UPZ.
           </p>
 
           <Card className="text-left">
@@ -763,10 +735,11 @@ export default function DonasiPage() {
                 <button
                   type="button"
                   onClick={handleCariMuzakki}
-                  className="flex-1 h-10 rounded-xl bg-emerald-600 text-white text-xs sm:text-sm font-semibold hover:bg-emerald-700 transition flex items-center justify-center gap-2"
+                  disabled={isMuzakkiLoading}
+                  className="flex-1 h-10 rounded-xl bg-emerald-600 text-white text-xs sm:text-sm font-semibold hover:bg-emerald-700 transition flex items-center justify-center gap-2 disabled:opacity-60"
                 >
                   <Search size={16} />
-                  Cari Data
+                  {isMuzakkiLoading ? "Mencari..." : "Cari Data"}
                 </button>
                 <button
                   type="button"

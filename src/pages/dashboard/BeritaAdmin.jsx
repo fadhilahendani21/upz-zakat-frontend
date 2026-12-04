@@ -16,6 +16,7 @@ import HighlightText from "../../components/common/HighlightText";
 import StatCard from "../../components/dashboard/StatCard";
 import ConfirmModal from "../../components/common/ConfirmModal";
 import TipTapEditor from "../../components/common/TipTapEditor";
+import { sanitizeHtml } from "../../utils/sanitizeHtml";
 import { Pagination, SearchInput, FilterSelect } from "../../components/dashboard/ui";
 import {
   getBerita,
@@ -490,7 +491,7 @@ function ModalPreviewBerita({ berita, onClose, onEdit, onDelete }) {
           {/* HTML Render */}
           <div
             className="prose prose-sm max-w-none text-gray-800 pt-1 leading-relaxed"
-            dangerouslySetInnerHTML={{ __html: berita.konten }}
+            dangerouslySetInnerHTML={{ __html: sanitizeHtml(berita.konten) }}
           />
         </div>
 

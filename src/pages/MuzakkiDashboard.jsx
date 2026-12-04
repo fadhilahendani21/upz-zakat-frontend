@@ -1,6 +1,5 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import axios from "axios";
 import {
   CheckCircle,
   ArrowRight,
@@ -13,9 +12,7 @@ import {
   WalletCards,
   ChevronRight,
 } from "lucide-react";
-
-const API_URL =
-  import.meta.env.VITE_API_URL || "http://localhost:8000/api";
+import { getMuzakkiDashboard } from "../services/muzakkiPortalService";
 
 export default function MuzakkiDashboard() {
   const navigate = useNavigate();
@@ -45,31 +42,22 @@ export default function MuzakkiDashboard() {
         return;
       }
 
-      const response = await axios.get(`${API_URL}/muzakki/dashboard`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/json",
-        },
-      });
+      const response = await getMuzakkiDashboard();
 
-      if (response.data.success) {
-        setDashboardData(response.data.data);
+      if (response.success) {
+        setDashboardData(response.data);
       }
     } catch (err) {
       console.error("Error fetching dashboard:", err);
 
-      if (err.response?.status === 401) {
+      if (err.status === 401) {
         setIsUnauthorized(true);
-
-        localStorage.removeItem("muzakki_token");
-        localStorage.removeItem("muzakki_user");
-
         setError(
           "Sesi Anda telah berakhir atau tidak valid. Silakan masuk kembali."
         );
       } else {
         setError(
-          err.response?.data?.message ||
+          err.message ||
             "Gagal memuat data dashboard."
         );
       }

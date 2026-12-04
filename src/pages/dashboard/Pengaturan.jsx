@@ -23,6 +23,7 @@ import { inputCls } from "../../components/dashboard/ui";
 import { formatRupiah } from "../../utils/formatRupiah";
 import {
   getSettings,
+  fetchRemoteSettings,
   saveSettings,
   resetSettings,
   exportBackupData,
@@ -118,16 +119,17 @@ export default function Pengaturan() {
 
   useEffect(() => {
     setSettings(getSettings());
+    fetchRemoteSettings(true).then(setSettings).catch(() => {});
   }, []);
 
-  function handleSaveAll(e) {
+  async function handleSaveAll(e) {
     e?.preventDefault();
     setSaving(true);
     setSuccessMsg("");
     setErrorMsg("");
 
     try {
-      saveSettings(settings);
+      await saveSettings(settings);
       setSuccessMsg("Semua perubahan pengaturan sistem berhasil disimpan dan diterapkan!");
       setTimeout(() => setSuccessMsg(""), 4000);
     } catch (err) {
@@ -137,12 +139,21 @@ export default function Pengaturan() {
     }
   }
 
-  function handleConfirmReset() {
-    const def = resetSettings();
-    setSettings(def);
-    setShowResetConfirm(false);
-    setSuccessMsg("Pengaturan telah dikembalikan ke nilai default pabrik.");
-    setTimeout(() => setSuccessMsg(""), 4000);
+  async function handleConfirmReset() {
+    setSaving(true);
+    setErrorMsg("");
+    try {
+      const def = await resetSettings();
+      setSettings(def);
+      setShowResetConfirm(false);
+      setSuccessMsg("Pengaturan telah dikembalikan ke nilai default pabrik.");
+      setTimeout(() => setSuccessMsg(""), 4000);
+    } catch (err) {
+      setShowResetConfirm(false);
+      setErrorMsg(err.message || "Gagal mereset pengaturan.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   function handleImportBackup(e) {
@@ -150,10 +161,10 @@ export default function Pengaturan() {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       try {
         const content = event.target?.result;
-        importBackupData(content);
+        await importBackupData(content);
         setSettings(getSettings());
         setSuccessMsg("Restore data backup JSON berhasil! Seluruh pengaturan telah diperbarui.");
         setTimeout(() => setSuccessMsg(""), 4000);
