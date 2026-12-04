@@ -68,7 +68,7 @@ export default function Hero() {
     berandaCustom?.kutipan?.sumber || "QS. At-Taubah: 103";
 
   return (
-    <section className="relative w-full overflow-hidden">
+    <section className="relative flex w-full flex-1 flex-col overflow-hidden">
       {/* ======================================================
           FOTO LATAR KHUSUS HP (SEPERTI MASJID KASSITI)
       ====================================================== */}
@@ -81,7 +81,7 @@ export default function Hero() {
         <div className="absolute inset-0 bg-gradient-to-b from-brand-900/80 via-brand-800/68 to-brand-900/88" />
       </div>
 
-      <div className="relative mx-auto w-full max-w-none px-4 py-8 sm:px-5 sm:py-4 lg:px-6 xl:px-8 lg:py-5">
+      <div className="relative mx-auto flex w-full max-w-none flex-1 flex-col justify-center px-4 py-8 sm:px-5 sm:py-10 lg:px-6 xl:px-8 lg:py-12">
 
         {/* ======================================================
             FOTO LATAR DESKTOP

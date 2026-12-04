@@ -28,7 +28,7 @@ const rute = {
 
 export default function FeatureCard() {
   return (
-    <section className="relative z-10 mx-auto grid w-full max-w-none grid-cols-2 gap-3 px-3 pt-0.5 pb-4 sm:grid-cols-3 sm:gap-3.5 sm:px-5 sm:pb-5 md:grid-cols-5 lg:gap-4 lg:px-6 xl:px-8 lg:pb-6">
+    <section className="relative z-10 mx-auto grid w-full max-w-none grid-cols-2 gap-3 px-3 pt-4 pb-4 sm:grid-cols-3 sm:gap-3.5 sm:px-5 sm:pt-5 sm:pb-5 md:grid-cols-5 lg:gap-4 lg:px-6 xl:px-8 lg:pt-6 lg:pb-6">
       {dummyFitur.map((fitur, idx) => {
         const Icon = icons[fitur.icon];
         const isLast = idx === dummyFitur.length - 1;

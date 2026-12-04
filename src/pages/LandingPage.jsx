@@ -129,16 +129,13 @@ export default function LandingPage() {
     <div className="min-h-screen w-full bg-gradient-to-b from-white via-[#f8fff8] to-[#dff5df]">
 
       {/* =====================================================
-          HERO
+          ABOVE THE FOLD: HERO + STATS BAR (1 LAYAR PENUH AWAL)
       ====================================================== */}
 
-      <Hero />
-
-      {/* =====================================================
-          STATS - BAGIAN HIJAU DI ATAS
-      ====================================================== */}
-
-      <StatsBar />
+      <div className="flex min-h-[calc(100svh-4rem-1px)] sm:min-h-[calc(100svh-5rem-1px)] flex-col">
+        <Hero />
+        <StatsBar />
+      </div>
 
       {/* =====================================================
           FEATURE - KARTU LAYANAN DI BAWAH
