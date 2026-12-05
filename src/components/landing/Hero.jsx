@@ -91,11 +91,11 @@ export default function Hero() {
         {/* ======================================================
             FOTO LATAR DESKTOP
         ====================================================== */}
-        <div className="absolute inset-y-0 right-0 hidden sm:block sm:w-[60%] lg:w-[62%] xl:w-[64%]">
+        <div className="absolute inset-y-0 right-0 hidden sm:block sm:w-[62%] lg:w-[64%] xl:w-[66%]">
           <img
             src={fotoHero}
             alt="Gedung Universitas Siliwangi"
-            className="h-full w-full object-cover object-[56%_bottom]"
+            className="h-full w-full object-cover object-[72%_bottom]"
             style={{
               WebkitMaskImage:
                 "linear-gradient(to right, transparent 0%, rgba(0,0,0,0.12) 7%, rgba(0,0,0,0.55) 15%, black 24%)",
@@ -253,21 +253,21 @@ export default function Hero() {
         {/* ======================================================
             KARTU KUTIPAN DESKTOP
         ====================================================== */}
-        <div className="absolute bottom-5 right-3 z-10 hidden w-44 sm:block md:bottom-6 md:right-4 md:w-48 lg:bottom-8 lg:right-5 lg:w-56 xl:bottom-10 xl:right-8 xl:w-64">
-          <div className="relative rounded-xl border border-white/80 bg-white/92 p-3 pt-4 shadow-[0_14px_34px_rgba(15,23,42,0.12)] backdrop-blur-md lg:rounded-2xl lg:p-4 lg:pt-5">
+        <div className="absolute bottom-[14%] right-3 z-10 hidden w-56 sm:block md:bottom-[15%] md:right-4 md:w-64 lg:bottom-[16%] lg:right-5 lg:w-72 xl:bottom-[17%] xl:right-7 xl:w-[318px] 2xl:bottom-[17%] 2xl:right-10 2xl:w-[340px]">
+          <div className="relative rounded-2xl border border-white/90 bg-white/95 px-4 py-3.5 pt-5 shadow-[0_14px_34px_rgba(15,23,42,0.14)] backdrop-blur-md lg:rounded-[20px] lg:px-5 lg:py-4 lg:pt-6 xl:px-5.5 xl:py-4.5 xl:pt-6.5">
 
             {/* ICON KUTIPAN */}
-            <div className="absolute -top-2.5 left-3 flex h-6 w-6 items-center justify-center rounded-full bg-brand-600 text-[11px] font-serif text-white shadow-md lg:-top-3 lg:left-4 lg:h-7 lg:w-7 lg:text-base">
-              &ldquo;
+            <div className="absolute -top-3.5 left-4 flex h-7 w-7 items-center justify-center rounded-full bg-brand-600 font-serif text-lg leading-none text-white shadow-md lg:-top-4 lg:left-5 lg:h-8.5 lg:w-8.5 lg:text-xl xl:-top-4.5 xl:left-5.5 xl:h-9 xl:w-9 xl:text-2xl">
+              <span className="translate-y-[3px]">&ldquo;</span>
             </div>
 
             {/* ISI KUTIPAN */}
-            <p className="text-[10px] font-semibold leading-snug text-gray-800 md:text-[11px] lg:text-xs lg:leading-relaxed">
+            <p className="text-[11px] font-bold leading-snug text-gray-900 md:text-xs lg:text-[13px] lg:leading-snug xl:text-[13px] xl:leading-snug 2xl:text-sm 2xl:leading-snug">
               {kutipanIsi}
             </p>
 
             {/* SUMBER */}
-            <p className="mt-1.5 text-[9px] font-semibold text-brand-700 lg:text-[10px]">
+            <p className="mt-2 text-[10px] font-bold text-brand-700 lg:mt-2.5 lg:text-[11px] xl:text-[11.5px]">
               — {kutipanSumber}
             </p>
 

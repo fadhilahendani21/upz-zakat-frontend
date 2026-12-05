@@ -824,7 +824,7 @@ export default function DaftarMuzakkiUnsilPage() {
                   title="Data Diri Kepegawaian"
                 />
                 <p className="mt-1 text-xs text-slate-500">
-                  Data kepegawaian Anda telah terisi secara otomatis dari sistem kepegawaian UNSIL.
+                  Data kepegawaian Anda telah terisi secara otomatis dari data kepegawaian UNSIL.
                 </p>
 
                 <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -1030,7 +1030,7 @@ export default function DaftarMuzakkiUnsilPage() {
                   title="Informasi Zakat Penghasilan"
                 />
                 <p className="mt-1 text-xs text-slate-500">
-                  Nominal penghasilan diisi otomatis dari data kepegawaian UNSIL (terkunci) setelah Anda mencari NIP dan Tanggal Lahir pada langkah 1. Centang satu atau lebih komponen untuk dihitung zakatnya (2,5%).
+                  Centang satu atau lebih komponen penghasilan yang akan dihitung zakatnya (2,5%). Apabila data tidak sesuai, silakan lakukan pembaruan.
                 </p>
 
                 <div className="mt-4 overflow-hidden rounded-xl border border-slate-200">
@@ -1090,9 +1090,15 @@ export default function DaftarMuzakkiUnsilPage() {
                         )}
                       </span>
                     </div>
-                    <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-3 flex items-center gap-3 text-xs text-slate-600">
-                      <AlertCircle size={16} className="text-[#08734f] shrink-0" />
-                      <span>Data di atas diambil otomatis dari sistem kepegawaian Universitas Siliwangi dan tidak dapat diubah.</span>
+                    <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-3 flex items-start gap-3 text-xs leading-relaxed text-slate-600">
+                      <AlertCircle size={16} className="mt-0.5 text-[#08734f] shrink-0" />
+                      <span>
+                        Total zakat penghasilan sebesar{" "}
+                        <strong className="font-semibold text-slate-800">
+                          Rp {formatNominal(getTotalZakat())}
+                        </strong>{" "}
+                        akan dipotong secara otomatis setiap bulan melalui sistem payroll. Apabila terdapat perubahan nominal zakat di kemudian hari, silakan menghubungi pengurus Unit Pengumpul Zakat (UPZ) Universitas Siliwangi untuk melakukan penyesuaian.
+                      </span>
                     </div>
                   </>
                 )}
@@ -1121,8 +1127,7 @@ export default function DaftarMuzakkiUnsilPage() {
                     className="mt-1 h-4 w-4 accent-[#08734f] rounded"
                   />
                   <span className="text-xs sm:text-sm leading-relaxed text-slate-600">
-                    Saya menyatakan bahwa data yang dipilih adalah data saya dan menyetujui komitmen zakat ini
-                    untuk keperluan administrasi serta pelayanan zakat UPZ Universitas Siliwangi.
+                    Saya menyatakan bahwa data yang dipilih adalah benar milik saya. Dengan penuh kesadaran, saya menyetujui komitmen pembayaran zakat penghasilan dan bersedia terdaftar sebagai muzakki pada Unit Pengumpul Zakat (UPZ) Universitas Siliwangi.
                   </span>
                 </label>
 
