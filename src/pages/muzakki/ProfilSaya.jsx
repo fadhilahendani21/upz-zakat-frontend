@@ -9,6 +9,7 @@ import {
   X,
   UserRound,
   ShieldCheck,
+  CreditCard,
 } from "lucide-react";
 import {
   getMuzakkiProfile,
@@ -36,6 +37,7 @@ export default function ProfilSaya() {
     email: user.email || "",
     phone: user.phone || "",
     nip: user.nip || "",
+    nik: user.nik || "",
     faculty: user.faculty || "",
     study_program: user.study_program || "",
   });
@@ -57,6 +59,7 @@ export default function ProfilSaya() {
         email: freshUser.email || "",
         phone: freshUser.phone || "",
         nip: freshUser.nip || "",
+        nik: freshUser.nik || "",
         faculty: freshUser.faculty || "",
         study_program: freshUser.study_program || "",
       });
@@ -101,15 +104,38 @@ export default function ProfilSaya() {
       return;
     }
 
+    const cleanNik = formData.nik.replace(/\D/g, "");
+    if (cleanNik && cleanNik.length !== 16) {
+      setFeedback({
+        type: "error",
+        message: "NIK harus terdiri dari 16 digit angka.",
+      });
+      return;
+    }
+
     setSaving(true);
     try {
       const res = await updateMuzakkiProfile({
         name: formData.name.trim(),
         email: formData.email.trim(),
         no_hp: formData.phone.trim(),
+        nik: cleanNik || null,
       });
-      const updatedUser = res.mappedUser || { ...user, ...formData };
+      const updatedUser = res.mappedUser || {
+        ...user,
+        ...formData,
+        nik: cleanNik,
+      };
       setUser(updatedUser);
+      setFormData({
+        name: updatedUser.name || "",
+        email: updatedUser.email || "",
+        phone: updatedUser.phone || "",
+        nip: updatedUser.nip || "",
+        nik: updatedUser.nik || "",
+        faculty: updatedUser.faculty || "",
+        study_program: updatedUser.study_program || "",
+      });
       setIsEditing(false);
       const msg = res.message || "Profil berhasil diperbarui.";
       setFeedback({ type: "success", message: msg });
@@ -129,6 +155,7 @@ export default function ProfilSaya() {
       email: user.email || "",
       phone: user.phone || "",
       nip: user.nip || "",
+      nik: user.nik || "",
       faculty: user.faculty || "",
       study_program: user.study_program || "",
     });
@@ -229,7 +256,7 @@ export default function ProfilSaya() {
         <div className="p-4 sm:p-5">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Nama */}
-            <div>
+            <div className="md:col-span-2">
               <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5">
                 Nama Lengkap
               </label>
@@ -260,6 +287,50 @@ export default function ProfilSaya() {
               <div className="flex items-center min-h-[40px]">
                 <p className="text-sm text-gray-900">{user.nip || "-"}</p>
               </div>
+            </div>
+
+            {/* NIK */}
+            <div>
+              <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5">
+                NIK{" "}
+                <span className="font-normal text-gray-400">(Opsional · 16 Digit)</span>
+              </label>
+
+              {isEditing ? (
+                <div>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={16}
+                    value={formData.nik}
+                    placeholder="Masukkan 16 digit NIK"
+                    onChange={(e) => {
+                      setFormData({
+                        ...formData,
+                        nik: e.target.value.replace(/\D/g, ""),
+                      });
+                      if (feedback.message) setFeedback({ type: "", message: "" });
+                    }}
+                    className="w-full px-3.5 py-2.5 text-sm border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                  />
+                  <p className="mt-1 text-[11px] text-gray-400">
+                    {formData.nik.length > 0
+                      ? `${formData.nik.length}/16 digit`
+                      : "Kosongkan jika belum ingin mengisi NIK"}
+                  </p>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 min-h-[40px]">
+                  <CreditCard size={16} className="text-gray-400 shrink-0" />
+                  {user.nik ? (
+                    <p className="text-sm text-gray-900">{user.nik}</p>
+                  ) : (
+                    <p className="text-sm text-gray-400 italic">
+                      Belum diisi — klik Edit Profil untuk melengkapi
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Email */}

@@ -410,12 +410,8 @@ export default function DaftarMuzakkiUnsilPage() {
       return;
     }
     const cleanNik = dataPegawai.nik.replace(/\D/g, "");
-    if (!cleanNik) {
-      showValidationError("NIK wajib diisi.");
-      return;
-    }
-    if (cleanNik.length !== 16) {
-      showValidationError("NIK harus terdiri dari 16 digit angka.");
+    if (cleanNik && cleanNik.length !== 16) {
+      showValidationError("Jika diisi, NIK harus terdiri dari 16 digit angka.");
       return;
     }
     if (!dataPegawai.unit.trim()) {
@@ -475,7 +471,7 @@ export default function DaftarMuzakkiUnsilPage() {
 
       const payload = {
         nama: dataPegawai.nama.trim(),
-        nik: cleanNik,
+        nik: cleanNik || null,
         nip: dataPegawai.nip.trim(),
         kategori: "Dosen & Staf UNSIL",
         pekerjaan: dataPegawai.jabatan.trim() || "Dosen / Tenaga Kependidikan",
@@ -863,14 +859,16 @@ export default function DaftarMuzakkiUnsilPage() {
                   {/* NIK */}
                   <div>
                     <label className="block text-xs font-semibold text-gray-700 mb-1.5">
-                      NIK (Nomor Induk Kependudukan - 16 Digit) <span className="text-red-500">*</span>
+                      NIK (Nomor Induk Kependudukan){" "}
+                      <span className="font-normal text-slate-400">(Opsional · 16 Digit)</span>
                     </label>
                     <input
                       type="text"
+                      inputMode="numeric"
                       maxLength={16}
                       value={dataPegawai.nik}
                       onChange={(e) => setDataPegawai({ ...dataPegawai, nik: e.target.value.replace(/\D/g, "") })}
-                      placeholder="3278xxxxxxxxxxxx"
+                      placeholder="Opsional, bisa dilengkapi nanti di Profil"
                       className="h-11 w-full rounded-xl border border-slate-200 px-3.5 text-xs sm:text-sm outline-none focus:border-[#08734f]"
                     />
                   </div>

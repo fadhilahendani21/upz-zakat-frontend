@@ -10,6 +10,7 @@ import { Link } from "react-router-dom";
 import Hero from "../components/landing/Hero";
 import FeatureCard from "../components/landing/FeatureCard";
 import StatsBar from "../components/landing/StatsBar";
+import IslamicPattern from "../components/landing/IslamicPattern";
 import ErrorBanner from "../components/common/ErrorBanner";
 import { getPublicBerita, formatImageUrl } from "../services/beritaService";
 import { getFriendlyErrorMessage } from "../services/apiClient";
@@ -68,7 +69,17 @@ export default function LandingPage() {
   return (
     <div className="min-h-screen w-full bg-gradient-to-b from-white via-[#f8fff8] to-[#dff5df]">
       {/* ABOVE THE FOLD: HERO + STATS BAR (1 LAYAR PENUH AWAL) */}
-      <div className="flex min-h-[calc(100svh-4rem-1px)] sm:min-h-[calc(100svh-5rem-1px)] flex-col">
+      <div className="relative flex min-h-[calc(100svh-4rem-1px)] sm:min-h-[calc(100svh-5rem-1px)] flex-col overflow-hidden">
+        {/* Pola geometris Islami abu-abu tipis di area bawah (belakang & sekitar StatsBar + kiri bawah Hero) */}
+        <IslamicPattern
+          className="pointer-events-none select-none hidden sm:block absolute inset-x-0 bottom-0 z-0 h-[250px] w-full text-gray-400/30 lg:h-[280px]"
+          style={{
+            WebkitMaskImage:
+              "linear-gradient(to top, black 0%, rgba(0,0,0,0.85) 38%, rgba(0,0,0,0.35) 70%, transparent 100%)",
+            maskImage:
+              "linear-gradient(to top, black 0%, rgba(0,0,0,0.85) 38%, rgba(0,0,0,0.35) 70%, transparent 100%)",
+          }}
+        />
         <Hero />
         <StatsBar />
       </div>

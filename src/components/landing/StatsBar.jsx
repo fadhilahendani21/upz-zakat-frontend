@@ -105,16 +105,18 @@ export default function StatsBar() {
   const kutipanSumber = berandaCustom?.kutipan?.sumber;
 
   return (
-    <section className="mx-auto w-full max-w-none px-3 pt-1 pb-4 sm:px-5 sm:pt-1.5 sm:pb-5 lg:px-6 xl:px-8 lg:pt-2 lg:pb-6">
-      <div className="flex flex-col gap-3 rounded-2xl bg-brand-700 px-4 py-3.5 shadow-sm sm:px-5 sm:py-4 lg:flex-row lg:items-center lg:gap-0 lg:px-6 lg:py-4 xl:px-8">
+    <section className="relative z-[1] mx-auto w-full max-w-none px-3 pt-1 pb-4 sm:px-5 sm:pt-1.5 sm:pb-5 lg:px-6 xl:px-8 lg:pt-2 lg:pb-6">
+      <div className="flex flex-col gap-3 rounded-2xl bg-gradient-to-r from-brand-700 via-brand-600 to-brand-700 px-4 py-3.5 shadow-md shadow-brand-900/10 sm:px-5 sm:py-4 lg:flex-row lg:items-center lg:gap-0 lg:px-6 lg:py-4 xl:px-8">
         <div className="flex-1">
           <div className="grid grid-cols-2 gap-x-4 gap-y-5 lg:grid-cols-4 lg:gap-x-5 lg:pr-7">
-            {items.map((item) => (
+            {items.map((item, idx) => (
               <div
                 key={item.label}
-                className="flex min-w-0 items-center gap-2.5 sm:gap-3"
+                className={`flex min-w-0 items-center gap-2.5 sm:gap-3 ${
+                  idx > 0 ? "lg:border-l lg:border-white/15 lg:pl-5 xl:pl-6" : ""
+                }`}
               >
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15 text-white sm:h-11 sm:w-11">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/18 text-white ring-1 ring-white/15 sm:h-11 sm:w-11">
                   <item.icon size={19} />
                 </div>
 
@@ -151,12 +153,12 @@ export default function StatsBar() {
         </div>
 
         <div className="flex shrink-0 items-start gap-2 border-t border-white/15 pt-4 lg:w-56 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0 xl:w-64 xl:pl-7">
-          <span className="text-2xl font-serif leading-none text-white/70">
+          <span className="text-2xl font-serif leading-none text-brand-300">
             &ldquo;
           </span>
 
           <div>
-            <p className="text-xs leading-relaxed text-white sm:text-sm">
+            <p className="text-xs italic leading-relaxed text-white sm:text-sm">
               {taglineTeks}
             </p>
             {kutipanSumber && (
