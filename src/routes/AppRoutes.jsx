@@ -5,6 +5,7 @@ import {
   clearStaffSession,
   safeGetStorageItem,
 } from "../utils/storage";
+import { isAdminRole, isStaffRole } from "../utils/roles";
 import ScrollToTop from "../components/common/ScrollToTop";
 
 // ── Layouts (eager — always needed) ──────────────────────────────────────────
@@ -67,6 +68,7 @@ const PengaturanBerandaAdmin = lazy(() => import("../pages/dashboard/PengaturanB
 const PengaturanKontakAdmin = lazy(() => import("../pages/dashboard/PengaturanKontakAdmin"));
 const ZakatRequests = lazy(() => import("../pages/dashboard/ZakatRequests"));
 const Tagihan = lazy(() => import("../pages/dashboard/Tagihan"));
+const PegawaiAdmin = lazy(() => import("../pages/dashboard/PegawaiAdmin"));
 
 // ── Fallback Loading ─────────────────────────────────────────────────────────
 function PageLoader() {
@@ -90,7 +92,7 @@ function StaffRoute({ children }) {
     return <Navigate to="/muzakki/dashboard" replace />;
   }
 
-  if (!["administrator", "operator"].includes(user.role)) {
+  if (!isStaffRole(user.role)) {
     clearStaffSession();
     return <Navigate to="/masuk" replace />;
   }
@@ -107,7 +109,7 @@ function AdminRoute({ children }) {
     return <Navigate to="/masuk" replace />;
   }
 
-  if (user.role !== "administrator") {
+  if (!isAdminRole(user.role)) {
     return <Navigate to="/dashboard" replace />;
   }
 
@@ -234,7 +236,15 @@ export default function AppRoutes() {
             <Route path="pengaturan-beranda" element={<PengaturanBerandaAdmin />} />
             <Route path="pengaturan-kontak" element={<PengaturanKontakAdmin />} />
 
-            {/* KHUSUS ADMINISTRATOR */}
+            {/* KHUSUS ADMIN */}
+            <Route
+              path="pegawai"
+              element={
+                <AdminRoute>
+                  <PegawaiAdmin />
+                </AdminRoute>
+              }
+            />
             <Route
               path="rekening-kas"
               element={

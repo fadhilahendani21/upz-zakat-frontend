@@ -16,6 +16,7 @@ import { formatRupiah } from "../../utils/formatRupiah";
 import { getMuzakkiOptions } from "../../services/muzakkiService";
 import { getPengumpulan, savePengumpulan, deleteTransaksi } from "../../services/transaksiService";
 import { getUser } from "../../services/authService";
+import { isAdminRole } from "../../utils/roles";
 import { useSettings, getSettings } from "../../services/settingService";
 import { useToast } from "../../contexts/ToastContext";
 import { NumericFormat } from "react-number-format";
@@ -236,7 +237,7 @@ function ModalDetail({ row, onClose, onDelete, isAdmin }) {
 export default function Pengumpulan() {
   const toast = useToast();
   const user = getUser();
-  const isAdmin = user?.role === "administrator";
+  const isAdmin = isAdminRole(user?.role);
   const settings = useSettings();
   const kategoriOptions = settings?.kategori?.jenisDanaList || ["Zakat Fitrah", "Zakat Maal", "Infaq", "Sedekah", "Dana Lainnya"];
   const [data, setData]   = useState([]);

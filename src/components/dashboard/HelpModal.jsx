@@ -136,10 +136,10 @@ export default function HelpModal({ isOpen, onClose }) {
                 </div>
 
                 <div className="border-t border-gray-100 pt-3">
-                  <h4 className="font-semibold text-gray-900 text-sm mb-1.5">Hak Akses & Peran Pengguna:</h4>
+                  <h4 className="font-semibold text-gray-900 text-sm mb-1.5">Hak Akses &amp; Peran Pengelola:</h4>
                   <ul className="text-xs space-y-1.5 text-gray-600 list-disc list-inside">
-                    <li><strong className="text-gray-800">Administrator:</strong> Memiliki akses penuh ke seluruh modul, jurnal akuntansi, pengelolaan pengguna, dan pengaturan sistem.</li>
-                    <li><strong className="text-gray-800">Operator:</strong> Bertugas mencatat data pengumpulan harian, memvalidasi donasi online, dan mengelola penerima manfaat (mustahik).</li>
+                    <li><strong className="text-gray-800">Admin:</strong> Memiliki akses penuh ke seluruh modul, data awal pegawai UNSIL, jurnal akuntansi, laporan keuangan, pengelolaan pengguna, dan pengaturan sistem.</li>
+                    <li><strong className="text-gray-800">Petugas:</strong> Bertugas mencatat pengumpulan &amp; penyaluran harian, memvalidasi donasi online, mengelola muzakki, mustahik, tagihan, serta konten publik.</li>
                   </ul>
                 </div>
               </div>
@@ -241,7 +241,7 @@ export default function HelpModal({ isOpen, onClose }) {
                 <div className="space-y-2.5 text-xs text-gray-700">
                   <div className="p-3 rounded-xl border border-gray-100 bg-white">
                     <strong className="text-gray-900 block mb-0.5">Status &quot;Menunggu Verifikasi&quot;:</strong>
-                    Donasi baru dari publik masuk dengan status pending. Operator dapat mengecek mutasi rekening bank untuk mencocokkan nominal dan kode donasi.
+                    Donasi baru dari publik masuk dengan status pending. Petugas atau Admin dapat mengecek mutasi rekening bank untuk mencocokkan nominal dan kode donasi.
                   </div>
                   <div className="p-3 rounded-xl border border-gray-100 bg-white">
                     <strong className="text-gray-900 block mb-0.5">Status &quot;Terverifikasi&quot;:</strong>

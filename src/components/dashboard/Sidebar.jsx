@@ -2,6 +2,7 @@ import { NavLink } from "react-router-dom";
 import logoUnsil from "../../assets/img/logo-upz.png";
 import { useSettings } from "../../services/settingService";
 import { useUser } from "../../contexts/UserContext";
+import { isAdminRole } from "../../utils/roles";
 import {
   LayoutDashboard,
   ArrowDownToLine,
@@ -23,6 +24,7 @@ import {
   LayoutTemplate,
   Home,
   PhoneCall,
+  Briefcase,
 } from "lucide-react";
 
 const pengelolaan = [
@@ -62,9 +64,14 @@ export default function Sidebar({ isOpen = false, onClose = () => {} }) {
   const settings = useSettings();
   const brandName = settings?.profil?.namaSingkat || "UPZ Unsil";
 
-  // Gunakan shared UserContext — TIDAK ada API call di sini
   const { user } = useUser();
-  const isAdmin = user?.role === "administrator";
+  const isAdmin = isAdminRole(user?.role);
+
+  const pengelolaanItems = [
+    ...pengelolaan.slice(0, 4),
+    ...(isAdmin ? [{ label: "Data Pegawai", icon: Briefcase, to: "/dashboard/pegawai" }] : []),
+    ...pengelolaan.slice(4),
+  ];
 
   const pengaturan = [
     { label: isAdmin ? "Pengguna & Akses" : "Profil Pengguna", icon: UserCog, to: "/dashboard/pengguna" },
@@ -119,7 +126,7 @@ export default function Sidebar({ isOpen = false, onClose = () => {} }) {
         {!isAdmin && (
           <div className="px-3 py-2 rounded-xl bg-blue-50 border border-blue-100 text-[11px] text-blue-700 font-medium flex items-center gap-2">
             <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
-            Masuk sebagai Operator
+            Masuk sebagai Petugas
           </div>
         )}
 
@@ -143,7 +150,7 @@ export default function Sidebar({ isOpen = false, onClose = () => {} }) {
             PENGELOLAAN
           </p>
           <div className="space-y-1">
-            {pengelolaan.map((item) => (
+            {pengelolaanItems.map((item) => (
               <SidebarLink key={item.to} item={item} />
             ))}
           </div>

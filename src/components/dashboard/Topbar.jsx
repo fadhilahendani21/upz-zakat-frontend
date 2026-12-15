@@ -23,6 +23,7 @@ import {
 } from "../../services/notificationService";
 import { getPendingRequestCount } from "../../services/agreementService";
 import { formatWhatsAppPhone } from "../../utils/storage";
+import { getRoleLabel } from "../../utils/roles";
 import HelpModal from "./HelpModal";
 import NotificationModal from "./NotificationModal";
 
@@ -34,7 +35,7 @@ export default function Topbar({ title, subtitle, onMenuClick }) {
   const { user: currentUser } = useUser();
   const [today, setToday] = useState(() => new Date());
   const userName    = currentUser?.name  ?? "Admin UPZ";
-  const userRole    = currentUser?.role  ?? "administrator";
+  const userRole    = getRoleLabel(currentUser?.role ?? "admin");
   const userInitial = userName.charAt(0).toUpperCase();
 
   const [openDropdown, setOpenDropdown] = useState(null); // "notif" | "help" | "profile" | null

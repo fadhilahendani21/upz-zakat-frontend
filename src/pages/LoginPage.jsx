@@ -8,6 +8,7 @@ import { login, getToken, getUser } from "../services/authService";
 import { getFriendlyErrorMessage } from "../services/apiClient";
 import { useSettings } from "../services/settingService";
 import { clearStaffSession, setStoredJson, safeSetStorageItem } from "../utils/storage";
+import { isStaffRole } from "../utils/roles";
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -22,7 +23,7 @@ export default function LoginPage() {
   useEffect(() => {
     const token = getToken();
     const user = getUser();
-    if (token && user && ["administrator", "operator"].includes(user.role)) {
+    if (token && user && isStaffRole(user.role)) {
       navigate("/dashboard", { replace: true });
     } else if (token || user) {
       // Bersihkan sesi rusak/tidak valid agar tidak terjadi redirect loop

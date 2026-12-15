@@ -16,6 +16,7 @@ import { formatRupiah } from "../../utils/formatRupiah";
 import { getMustahikOptions } from "../../services/mustahikService";
 import { getPenyaluran, savePenyaluran, deleteTransaksi } from "../../services/transaksiService";
 import { getUser } from "../../services/authService";
+import { isAdminRole } from "../../utils/roles";
 import { getProgramOptions } from "../../services/programService";
 import { useToast } from "../../contexts/ToastContext";
 import { NumericFormat } from "react-number-format";
@@ -281,7 +282,7 @@ function ModalDetail({ row, onClose, onDelete, isAdmin }) {
 export default function Penyaluran() {
   const toast = useToast();
   const user = getUser();
-  const isAdmin = user?.role === "administrator";
+  const isAdmin = isAdminRole(user?.role);
   const [data, setData]     = useState([]);
   const [meta, setMeta]     = useState({ total: 0, current_page: 1, last_page: 1 });
   const [loading, setLoading] = useState(true);

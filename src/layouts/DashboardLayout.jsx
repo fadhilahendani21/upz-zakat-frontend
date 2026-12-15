@@ -27,6 +27,10 @@ const PAGE_INFO = {
     title: "Muzakki",
     subtitleKey: "muzakki",
   },
+  "/dashboard/pegawai": {
+    title: "Data Pegawai (Dosen & Staf)",
+    subtitle: "Kelola data awal kepegawaian dan komponen penghasilan untuk pencarian otomatis pendaftaran Muzakki UNSIL.",
+  },
   "/dashboard/tagihan": {
     title: "Tagihan & Kepatuhan Zakat",
     subtitle: "Kontrol status pembayaran zakat, tunggakan, dan pelunasan komitmen muzakki.",

@@ -39,6 +39,7 @@ import { useUser } from "../../contexts/UserContext";
 import { useToast } from "../../contexts/ToastContext";
 import ConfirmModal from "../../components/common/ConfirmModal";
 import StatCard from "../../components/dashboard/StatCard";
+import { ROLE_ADMIN, ROLE_PETUGAS, isAdminRole, normalizeRole, getRoleLabel } from "../../utils/roles";
 
 // ─── Komponen Modal Tambah / Edit Pengguna ────────────────────────────────────
 function UserModal({ isOpen, onClose, onSaved, editData = null }) {
@@ -47,7 +48,7 @@ function UserModal({ isOpen, onClose, onSaved, editData = null }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState("operator");
+  const [role, setRole] = useState(ROLE_PETUGAS);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -60,7 +61,7 @@ function UserModal({ isOpen, onClose, onSaved, editData = null }) {
     if (isOpen) {
       setName(editData?.name || "");
       setEmail(editData?.email || "");
-      setRole(editData?.role || "operator");
+      setRole(editData?.role ? normalizeRole(editData.role) : ROLE_PETUGAS);
       setPassword("");
       setError("");
     }
@@ -175,13 +176,13 @@ function UserModal({ isOpen, onClose, onSaved, editData = null }) {
               onChange={handleRoleChange}
               className={inputCls}
             >
-              <option value="administrator">Administrator — Akses Penuh</option>
-              <option value="operator">Operator — Akses Transaksi</option>
+              <option value={ROLE_ADMIN}>Admin — Akses Penuh</option>
+              <option value={ROLE_PETUGAS}>Petugas — Akses Operasional</option>
             </select>
             <p className="text-[11px] text-gray-400 mt-1">
-              {role === "administrator"
-                ? "Administrator dapat mengelola semua fitur termasuk pengaturan sistem dan manajemen pengguna."
-                : "Operator dapat mencatat pengumpulan, penyaluran, dan data mustahik/muzakki. Tidak dapat mengakses pengaturan sistem."}
+              {role === ROLE_ADMIN
+                ? "Admin dapat mengelola seluruh fitur termasuk data awal pegawai, pengaturan sistem, laporan keuangan, dan manajemen pengelola."
+                : "Petugas dapat mengelola operasional harian seperti pengumpulan, penyaluran, tagihan, muzakki, mustahik, dan verifikasi donasi."}
             </p>
           </div>
 
@@ -205,7 +206,7 @@ function UserModal({ isOpen, onClose, onSaved, editData = null }) {
 
 // ─── Role Badge ───────────────────────────────────────────────────────────────
 function RoleBadge({ role }) {
-  const isAdmin = role === "administrator";
+  const isAdmin = isAdminRole(role);
   return (
     <span
       className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${
@@ -215,7 +216,7 @@ function RoleBadge({ role }) {
       }`}
     >
       {isAdmin ? <Crown size={10} /> : <UserCheck size={10} />}
-      {isAdmin ? "Administrator" : "Operator"}
+      {isAdmin ? "Admin" : "Petugas"}
     </span>
   );
 }
@@ -285,9 +286,9 @@ function TabManajemenPengguna({ currentUserId }) {
       {/* Stat mini */}
       {meta && !loadError && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <StatCard icon={Users}     label="Total Pengguna" value={meta.total}          color="brand" loading={loading} />
-          <StatCard icon={Crown}     label="Administrator"  value={meta.total_admin}    color="amber" loading={loading} />
-          <StatCard icon={UserCheck} label="Operator"       value={meta.total_operator} color="blue"  loading={loading} />
+          <StatCard icon={Users}     label="Total Pengelola" value={meta.total}                             color="brand" loading={loading} />
+          <StatCard icon={Crown}     label="Admin"           value={meta.total_admin}                       color="amber" loading={loading} />
+          <StatCard icon={UserCheck} label="Petugas"         value={meta.total_petugas ?? meta.total_operator} color="blue"  loading={loading} />
         </div>
       )}
 
@@ -314,8 +315,8 @@ function TabManajemenPengguna({ currentUserId }) {
             className="px-3 py-2 text-xs border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500/30"
           >
             <option value="">Semua Role</option>
-            <option value="administrator">Administrator</option>
-            <option value="operator">Operator</option>
+            <option value={ROLE_ADMIN}>Admin</option>
+            <option value={ROLE_PETUGAS}>Petugas</option>
           </select>
         </div>
         <Button icon={Plus} onClick={() => { setEditTarget(null); setShowModal(true); }}>
@@ -468,14 +469,14 @@ export default function Pengguna() {
   const toast = useToast();
   const { user: contextUser, refreshUser } = useUser();
   const currentUser = contextUser || getUser();
-  const isAdmin = currentUser?.role === "administrator";
+  const isAdmin = isAdminRole(currentUser?.role);
 
   const [activeTab, setActiveTab] = useState("profil");
   const [profile, setProfile] = useState({
     id: currentUser?.id ?? null,
     name: currentUser?.name || "",
     email: currentUser?.email || "",
-    role: currentUser?.role || "operator",
+    role: normalizeRole(currentUser?.role) || ROLE_PETUGAS,
     created_at: null,
   });
   const [loading, setLoading] = useState(true);
@@ -604,7 +605,7 @@ export default function Pengguna() {
                 <h1 className="text-xl font-bold text-gray-900">
                   {loading ? "Memuat..." : profile.name}
                 </h1>
-                <RoleBadge role={profile.role || "administrator"} />
+                <RoleBadge role={profile.role || ROLE_ADMIN} />
               </div>
               <p className="text-xs text-gray-500 mt-1 flex items-center gap-1.5">
                 <Mail size={13} className="text-gray-400" />
@@ -831,17 +832,23 @@ export default function Pengguna() {
             <div className="space-y-3 text-xs text-gray-600">
               <div className="flex justify-between py-2 border-b border-gray-100">
                 <span className="text-gray-500">Role Utama:</span>
-                <span className="font-semibold text-brand-700 capitalize">
-                  {profile.role || "Administrator"}
+                <span className="font-semibold text-brand-700">
+                  {getRoleLabel(profile.role || ROLE_ADMIN)}
                 </span>
               </div>
               <div className="flex justify-between py-2 border-b border-gray-100">
                 <span className="text-gray-500">Izin Pengumpulan:</span>
-                <span className="text-emerald-600 font-medium">Baca & Tulis</span>
+                <span className="text-emerald-600 font-medium">Baca &amp; Tulis</span>
               </div>
               <div className="flex justify-between py-2 border-b border-gray-100">
                 <span className="text-gray-500">Izin Penyaluran:</span>
-                <span className="text-emerald-600 font-medium">Baca & Tulis</span>
+                <span className="text-emerald-600 font-medium">Baca &amp; Tulis</span>
+              </div>
+              <div className="flex justify-between py-2 border-b border-gray-100">
+                <span className="text-gray-500">Data Awal Pegawai (UNSIL):</span>
+                <span className={`font-medium ${isAdmin ? "text-emerald-600" : "text-red-500"}`}>
+                  {isAdmin ? "Penuh (Full Access)" : "Tidak Ada Akses"}
+                </span>
               </div>
               <div className="flex justify-between py-2 border-b border-gray-100">
                 <span className="text-gray-500">Izin Rekening & Kas:</span>

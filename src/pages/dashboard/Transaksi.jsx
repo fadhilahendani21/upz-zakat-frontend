@@ -16,6 +16,7 @@ import ConfirmModal from "../../components/common/ConfirmModal";
 import ErrorBanner from "../../components/common/ErrorBanner";
 import { getAllTransaksi, deleteTransaksi } from "../../services/transaksiService";
 import { getUser } from "../../services/authService";
+import { isAdminRole } from "../../utils/roles";
 import { useToast } from "../../contexts/ToastContext";
 
 function formatRupiah(value) {
@@ -42,7 +43,7 @@ function formatJam(iso) {
 export default function Transaksi() {
   const toast = useToast();
   const user = getUser();
-  const isAdmin = user?.role === "administrator";
+  const isAdmin = isAdminRole(user?.role);
 
   const [allRows, setAllRows]       = useState([]);
   const [totalMasuk, setTotalMasuk] = useState(0);
