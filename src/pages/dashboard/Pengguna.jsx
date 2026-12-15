@@ -187,13 +187,14 @@ function UserModal({ isOpen, onClose, onSaved, editData = null }) {
           </div>
 
           <div className="flex items-center justify-end gap-3 pt-2 border-t border-gray-100">
-            <button
+            <Button
               type="button"
+              variant="outline"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-gray-200 text-xs font-medium text-gray-600 hover:bg-gray-50 transition"
+              className="!border-gray-300 !text-gray-700 hover:!bg-gray-50"
             >
               Batal
-            </button>
+            </Button>
             <Button type="submit" disabled={saving}>
               {saving ? "Menyimpan..." : isEdit ? "Simpan Perubahan" : "Tambah Pengguna"}
             </Button>

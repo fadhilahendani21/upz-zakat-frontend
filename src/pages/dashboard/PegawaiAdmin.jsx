@@ -575,13 +575,14 @@ function PegawaiFormModal({ isOpen, onClose, onSaved, editData = null }) {
 
           {/* Footer Buttons */}
           <div className="flex items-center justify-end gap-3 pt-3 border-t border-gray-100">
-            <button
+            <Button
               type="button"
+              variant="outline"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-gray-200 text-xs font-medium text-gray-600 hover:bg-gray-50 transition"
+              className="!border-gray-300 !text-gray-700 hover:!bg-gray-50"
             >
               Batal
-            </button>
+            </Button>
             <Button type="submit" disabled={saving}>
               {saving ? "Menyimpan..." : isEdit ? "Simpan Perubahan" : "Simpan Data Pegawai"}
             </Button>
@@ -666,14 +667,15 @@ function PegawaiDetailModal({ pegawai, onClose, onEdit }) {
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2 px-6 py-3.5 border-t border-gray-100 bg-gray-50/60">
-          <button
+        <div className="flex items-center justify-end gap-3 px-6 py-3.5 border-t border-gray-100 bg-gray-50/60">
+          <Button
             type="button"
+            variant="outline"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-600 hover:bg-gray-50 transition"
+            className="bg-white !border-gray-300 !text-gray-700 hover:!bg-gray-50"
           >
             Tutup
-          </button>
+          </Button>
           <Button
             icon={Pencil}
             onClick={() => {
@@ -828,14 +830,15 @@ function ImportExcelModal({ isOpen, onClose, onImported }) {
             />
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
-            <button
+          <div className="flex items-center justify-end gap-3 pt-2 border-t border-gray-100">
+            <Button
               type="button"
+              variant="outline"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-gray-200 text-xs font-medium text-gray-600 hover:bg-gray-50 transition"
+              className="!border-gray-300 !text-gray-700 hover:!bg-gray-50"
             >
               Tutup
-            </button>
+            </Button>
             <Button type="submit" icon={Upload} disabled={uploading || !file}>
               {uploading ? "Mengimpor..." : "Mulai Impor"}
             </Button>
